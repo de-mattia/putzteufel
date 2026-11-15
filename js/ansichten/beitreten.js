@@ -70,8 +70,8 @@ export function beitreten(ziel, parameter) {
           'section',
           { class: 'einstellung' },
           el('h2', {}, 'Oder: Gerät ohne Person'),
-          el('p', { class: 'einstellung-text' }, 'Für den Fernseher oder einen gemeinsamen Laptop: zeigt das Board. Wer dort eine Karte verschiebt, wählt dabei die Person.'),
-          el('button', { class: 'knopf knopf-zweit', type: 'button', disabled: arbeitet, onclick: () => waehlen('anzeige', null) }, '📺 Dieses Gerät ist eine Anzeige'),
+          el('p', { class: 'einstellung-text' }, 'Für den Fernseher, ein Tablet oder einen gemeinsamen Laptop: zeigt das Board. Karten verschieben geht dort nur mit der Tablet-PIN; dabei wählt man die Person.'),
+          el('button', { class: 'knopf knopf-zweit', type: 'button', disabled: arbeitet, onclick: () => waehlen('anzeige', null) }, '📺 Anzeige oder Tablet'),
         ),
         fehler && el('p', { class: 'meldung meldung-fehler' }, fehler),
       );

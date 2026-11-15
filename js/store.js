@@ -35,7 +35,7 @@ const zustand = {
   geraet: null, // dieses Gerät (households/{id}/devices/{uid})
   mitglieder: [],
   geraete: [],
-  code: null, // Beitrittscode – für Geräte mit Person und Anzeigen lesbar
+  code: null, // Beitrittscode – für Geräte mit Person (Anzeigen holen ihn entsperrt bei Bedarf)
   aufgaben: [],
   offline: false,
 };
@@ -133,7 +133,8 @@ function beobachte() {
     }
     setze({ phase: 'bereit', meldung: null, geraet: { id: snap.id, ...snap.data() } });
     // Den Code erst abfragen, wenn die Rolle beim Server angekommen ist – sonst lehnt er ab.
-    const darfCode = zustand.geraet.rolle === 'person' || zustand.geraet.rolle === 'anzeige';
+    // Geräte ohne Person lesen ihn nur entsperrt, beim Tippen auf „Join“ (einladungsLinkHolen).
+    const darfCode = zustand.geraet.rolle === 'person';
     if (darfCode && !codeBeobachtet && !snap.metadata.hasPendingWrites) beobachteCode(haushalt);
     wochenwechselSchreiben();
   }, beiFehler));
@@ -248,8 +249,17 @@ export function codeErneuern() {
 
 // ---------- Einladung ----------
 
+const linkZu = (code) => `${location.origin}${location.pathname}#/beitreten?c=${code}`;
+
 export function einladungsLink() {
-  return zustand.code ? `${location.origin}${location.pathname}#/beitreten?c=${zustand.code}` : null;
+  return zustand.code ? linkZu(zustand.code) : null;
+}
+
+// Für Geräte ohne Person (nur entsperrt erlaubt): Code einmal frisch vom Server lesen.
+export async function einladungsLinkHolen() {
+  if (zustand.code) return linkZu(zustand.code);
+  const snap = await fb.fs.getDoc(fb.fs.doc(haushaltRef(), 'geheim', 'beitritt'));
+  return snap.exists() ? linkZu(snap.data().code) : null;
 }
 
 // Zum Abtippen (z. B. am Fernseher): 8 Zeichen in zwei Vierergruppen, z. B. „K3M9-X2QA“.
@@ -346,10 +356,11 @@ export function beteiligteSetzen(aufgabe, ids) {
 
 // Wochenwechsel physisch nachziehen (die Anzeige rechnet ohnehin schon richtig): veraltete
 // Wochenkarten zurück auf „Offen“, erledigte einmalige Aufgaben aus Vorwochen löschen.
-// Je Karte eine Transaktion, damit zwei Geräte sich nicht in die Quere kommen.
+// Das übernimmt das nächste Gerät mit Person (Geräte ohne Person dürfen ohne Tablet-PIN
+// nichts ändern). Je Karte eine Transaktion, damit zwei Geräte sich nicht in die Quere kommen.
 function wochenwechselSchreiben() {
   const rolle = zustand.geraet && zustand.geraet.rolle;
-  if (!aufgabenGeladen || (rolle !== 'person' && rolle !== 'anzeige')) return;
+  if (!aufgabenGeladen || rolle !== 'person') return;
   const woche = aktuelleWoche().schluessel;
   if (aufgeraeumtFuer === woche) return;
   aufgeraeumtFuer = woche;
@@ -358,7 +369,7 @@ function wochenwechselSchreiben() {
   const veraltet = (a) => a.statusWoche && a.statusWoche !== woche;
   zustand.aufgaben.filter(veraltet).forEach((a) => {
     const zuruecksetzen = a.typ === 'woche' && a.status !== 'offen';
-    const loeschen = a.typ === 'einmalig' && a.status === 'erledigt' && rolle === 'person';
+    const loeschen = a.typ === 'einmalig' && a.status === 'erledigt';
     if (!zuruecksetzen && !loeschen) return;
     fs.runTransaction(db, async (t) => {
       const snap = await t.get(aufgabeRef(a.id));
@@ -367,6 +378,40 @@ function wochenwechselSchreiben() {
       else t.delete(snap.ref);
     }).catch((fehler) => console.warn('Wochenwechsel nicht geschrieben:', fehler));
   });
+}
+
+// ---------- Tablet-PIN (Geräte ohne Person) ----------
+
+// Ein Gerät ohne Person (Tablet, gemeinsamer Laptop, Fernseher) bearbeitet das Board erst nach
+// Eingabe der Tablet-PIN. Geprüft wird sie von den Firestore-Regeln: Die Freigabe
+// households/zuhause/entsperrt/{uid} entsteht nur mit der richtigen PIN und gilt höchstens
+// 30 Minuten; eine neue PIN macht alle Freigaben ungültig.
+export const brauchtPin = () => Boolean(zustand.geraet) && zustand.geraet.rolle === 'anzeige';
+
+const freigabeRef = () => fb.fs.doc(haushaltRef(), 'entsperrt', zustand.uid);
+const tabletPinRef = () => fb.fs.doc(haushaltRef(), 'geheim', 'tablet');
+
+// true = PIN richtig, false = falsch (oder noch keine PIN festgelegt); wirft ohne Verbindung.
+export async function tabletEntsperren(pin) {
+  const schreiben = fb.fs.setDoc(freigabeRef(), { pin, seit: fb.fs.serverTimestamp() });
+  try {
+    await Promise.race([schreiben, new Promise((_, nein) => {
+      setTimeout(() => nein(Object.assign(new Error('Zeitüberschreitung'), { code: 'unavailable' })), 8000);
+    })]);
+    return true;
+  } catch (fehler) {
+    if (fehler.code === 'permission-denied') return false;
+    throw fehler;
+  }
+}
+
+export const tabletSperren = () => fb.fs.deleteDoc(freigabeRef()).catch((fehler) => console.warn(fehler));
+
+// Nur der Admin: PIN festlegen und sehen, ob eine festgelegt ist.
+export const tabletPinSetzen = (pin) => fb.fs.setDoc(tabletPinRef(), { pin });
+
+export function beobachteTabletPin(beiDaten) {
+  return fb.fs.onSnapshot(tabletPinRef(), (snap) => beiDaten(snap.exists()), (fehler) => console.error(fehler));
 }
 
 // ---------- Hilfen ----------

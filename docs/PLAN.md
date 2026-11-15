@@ -17,7 +17,9 @@ Designentscheidungen mit Begründung** stehen in [ENTSCHEIDUNGEN.md](ENTSCHEIDUN
   alle mit Android-Handys, Installation über Chrome („Zum Startbildschirm hinzufügen“ / „App installieren“).
 - **Fernseher:** Fire-TV-Stick mit Silk-Browser, 1920×1080, gekoppelt als „Anzeige“ – **nur anschauen, keine
   Bedienung**; das Board läuft dort ohne Eingriff live.
-- **Bedienung des Boards:** mit der Maus, z. B. am Laptop (mit Person oder als gemeinsamer Laptop ohne Person).
+- **Bedienung des Boards:** mit der Maus, z. B. am Laptop (mit Person oder als gemeinsamer Laptop ohne Person),
+  und per Finger am **Tablet** (Gerät ohne Person, Quer- oder Hochformat). Geräte ohne Person brauchen dafür die
+  **Tablet-PIN** (v0.9.0).
 
 ## Architektur
 
@@ -81,7 +83,7 @@ CLAUDE.md               Arbeitsregeln für Claude-Sitzungen
   **„Zuhause einrichten“** mit „Wer bist du?“ an. Das erste Gerät legt dann in **einem Batch** Zuhause, die fünf
   Mitglieder (Farben wie im Gerüst), den Beitrittscode, sein Gerät als Person und `einrichtung/abgeschlossen` an.
   Danach zeigt die Startseite nur noch „Ich wurde eingeladen“, und die Regeln verbieten jede weitere Einrichtung.
-- **Einladen** (Einstellungen bzw. „Join“ am Board, für Personen und Anzeigen): QR-Code mit dem Link
+- **Einladen** (Einstellungen bzw. „Join“ am Board; an Anzeigen nur mit Tablet-PIN): QR-Code mit dem Link
   `…/putzteufel/#/beitreten?c=<code>` (der Teil nach `#` geht nicht an den Server), ein Link-Knopf und der
   **Einladungscode** zum Abtippen am Fernseher: **8 Zeichen** in zwei Vierergruppen, z. B. `K3M9-X2QA`, aus
   `23456789abcdefghjkmnpqrstuvwxyz` (31⁸ ≈ 8,5 · 10¹¹ Möglichkeiten – Durchprobieren über Firestore ist aussichtslos).
@@ -89,14 +91,23 @@ CLAUDE.md               Arbeitsregeln für Claude-Sitzungen
 - **Beitritt in zwei Schritten:**
   1. Das Gerät legt `devices/{uid}` mit `rolle: 'neu'` und dem Code an. Die Regel vergleicht den Code per `get()`
      mit `households/{id}/geheim/beitritt` – für das Gerät selbst ist dieses Dokument nicht lesbar.
-  2. „**Ich bin …**“ (`rolle: 'person'`, `mitglied`) oder „**Anzeige**“ (`rolle: 'anzeige'`). Dabei wird der Code aus
+  2. „**Ich bin …**“ (`rolle: 'person'`, `mitglied`) oder „**Anzeige oder Tablet**“ (`rolle: 'anzeige'`). Dabei wird der Code aus
      dem Gerätedokument entfernt. Aus „anzeige“ kann ein Gerät nicht selbst „person“ werden.
-- **Rollen:** `person` liest und schreibt alles außer Mitgliedern; `anzeige` (Fernseher, gemeinsamer Laptop) liest und
-  darf Karten verschieben (nur `status`, `uebernommenVon`, `helfer`, `statusWoche`) sowie Verlaufseinträge anlegen;
-  `neu` liest nur. **Admin** ist das Mitglied `christoph` (`adminMitglied()` in den Regeln, `ADMIN_MITGLIED` in
-  `js/config.js`): Nur seine Geräte legen Mitglieder an und ändern Name und Farbe.
-  Personen und Anzeigen dürfen den Beitrittscode lesen (QR-Code in den Einstellungen bzw. Join-Knopf am Board),
-  ändern dürfen ihn nur Personen. Den Code fragt ein Gerät erst ab, wenn seine Rolle beim Server bestätigt ist.
+- **Rollen:** `person` liest und schreibt alles außer Mitgliedern; `anzeige` (Fernseher, Tablet, gemeinsamer Laptop)
+  liest und darf – nur **mit Tablet-PIN** (v0.9.0) – Karten verschieben (nur `status`, `uebernommenVon`, `helfer`,
+  `statusWoche`), Verlaufseinträge anlegen und den Beitrittscode lesen; `neu` liest nur. **Admin** ist das Mitglied
+  `christoph` (`adminMitglied()` in den Regeln, `ADMIN_MITGLIED` in `js/config.js`): Nur seine Geräte legen Mitglieder
+  an, ändern Name und Farbe und legen die Tablet-PIN fest.
+  Personen dürfen den Beitrittscode lesen (QR-Code in den Einstellungen), ändern dürfen ihn nur Personen. Den Code
+  fragt ein Personen-Gerät erst ab, wenn seine Rolle beim Server bestätigt ist; eine Anzeige liest ihn erst beim
+  Tippen auf „Join“ nach der PIN.
+- **Tablet-Modus** (v0.9.0, `js/tablet-sperre.js`): Ein Gerät ohne Person fragt vor jeder Änderung am Board (Karte
+  ablegen, „Wer macht mit?“) und vor dem Join-QR-Code nach der **Tablet-PIN** (Ziffernblock, auch Tastatur). Die
+  App schreibt dazu `entsperrt/{uid}` mit der eingegebenen PIN; die Regel lässt das nur zu, wenn sie mit
+  `geheim/tablet` übereinstimmt – das ist die PIN-Prüfung. Karten-, Verlaufs- und Code-Zugriffe der Anzeige prüfen,
+  dass die Freigabe zur aktuellen PIN passt und höchstens 30 Minuten alt ist. Die App sperrt nach 2 Minuten ohne
+  Berührung, wenn die Seite in den Hintergrund geht oder auf „🔓 Sperren“ (löscht die Freigabe). Nach 5 falschen
+  Versuchen 30 Sekunden Pause (nur in der App).
 - **Geräte:** Liste in den Einstellungen; Personen-Geräte können jedes Gerät entfernen, jedes Gerät kann sich
   selbst entkoppeln. Ein entferntes Gerät verliert sofort den Zugriff und zeigt wieder die Startseite.
 - **Zugang je Gerät** (`js/app.js`): nicht gekoppelt → Startseite (nur „Ich wurde eingeladen“) bzw. Beitritt;
@@ -135,9 +146,15 @@ households/{haushaltId}/log/{eintragId}             Verlauf – nur anhängen
 
 households/{haushaltId}/geheim/beitritt             für Außenstehende nicht lesbar
   code (8 Zeichen)
+
+households/{haushaltId}/geheim/tablet               Tablet-PIN (ab v0.9.0); lesen und schreiben nur der Admin
+  pin ("4711" – 4 bis 8 Ziffern)
+
+households/{haushaltId}/entsperrt/{uid}             Freigabe eines Geräts ohne Person (ab v0.9.0); nicht lesbar
+  pin, seit (Serverzeit)                            entsteht nur mit der richtigen PIN; löschen = sperren
 ```
 
-- Der `log` ist die Grundlage für die spätere Statistik. Regeln: nur `create` (Person oder Anzeige), kein
+- Der `log` ist die Grundlage für die Statistik. Regeln: nur `create` (Person oder entsperrte Anzeige), kein
   `update`/`delete`.
 - Sortierung der Karten: nach Titel.
 - Profilbild (v0.4.0, Bildausschnitt seit v0.6.0): Am Handy den eigenen Avatar antippen, Foto wählen, im
@@ -161,9 +178,10 @@ households/{haushaltId}/geheim/beitritt             für Außenstehende nicht le
   - Wochenaufgabe mit `statusWoche` ≠ aktuelle Putzwoche → gilt als „Offen“ ohne Person.
   - So springt der Fernseher **pünktlich** um, ohne neu zu laden und ohne dass jemand schreibt.
     Das Board rechnet dafür alle 30 Sekunden neu.
-- **Physisches Zurücksetzen:** Das nächste Gerät, das die App lädt (Person oder Anzeige), setzt veraltete
-  Wochenkarten je Karte per **Transaktion** auf „Offen“ (`uebernommenVon` und `statusWoche` → null, `helfer` → []). Erledigte
-  einmalige Aufgaben aus Vorwochen löscht das nächste Personen-Gerät (der Verlauf behält sie).
+- **Physisches Zurücksetzen:** Das nächste **Personen-Gerät**, das die App lädt, setzt veraltete Wochenkarten je
+  Karte per **Transaktion** auf „Offen“ (`uebernommenVon` und `statusWoche` → null, `helfer` → []) und löscht
+  erledigte einmalige Aufgaben aus Vorwochen (der Verlauf behält sie). Anzeigen schreiben das seit v0.9.0 nicht mehr
+  (ohne PIN dürfen sie nichts ändern); sie rechnen den Wechsel nur aus.
 - Jeder Wechsel nach **„Erledigt“** (Knopf am Handy oder Ziehen am Board) schreibt im selben Batch einen
   **`log`-Eintrag**.
 - **Einmalige Aufgaben** bleiben, bis sie erledigt sind (auch über den Wochenwechsel, auch wenn sie
@@ -193,7 +211,7 @@ Board ausgeblendet (der Schriftzug „Putzteufel“ führt zurück).
 | 1 – Gerüst | Statische PWA, Router mit drei Ansichten, Manifest, Service Worker, Icons, Platzhalter-Daten, GitHub Pages | **erledigt** |
 | 2 – Daten & Kopplung | Firebase SDK einbinden, anonyme Anmeldung, Haushalt anlegen, Einladung per Link/QR/Code, „Ich bin …“, Fernseher als Anzeige, Geräteliste, Code erneuern, Firestore-Regeln, ein einziger Haushalt | **erledigt** |
 | 3 – Aufgabenlogik | Aufgaben in Firestore (nur Titel), Übernehmen/Zurückgeben/Erledigt in Echtzeit, Wochenreset per Transaktion, `log`-Einträge, einmalige Aufgaben, **interaktives Board mit Drag & Drop**, Wochenaufgaben in den Einstellungen verwalten, Demo- und Test-Code entfernt, Regeln im Emulator geprüft (49 Prüfungen) | **umgesetzt** (v0.3.0) |
-| 4 – Ansichten | Nur noch, was Christoph ausdrücklich verlangt (Grundsatz: minimal). Bisher: Aufwand, Bildausschnitt, Statistik (v0.6–0.7); Helfer, „Alle“, Putzroboter, Admin für Mitglieder (v0.8.0, 88 Regelprüfungen) | laufend |
+| 4 – Ansichten | Nur noch, was Christoph ausdrücklich verlangt (Grundsatz: minimal). Bisher: Aufwand, Bildausschnitt, Statistik (v0.6–0.7); Helfer, „Alle“, Putzroboter, Admin für Mitglieder (v0.8.0); Tablet-Modus mit PIN (v0.9.0, 119 Regelprüfungen) | laufend |
 | 5 – Inbetriebnahme | Echte Aufgaben und Mitglieder anlegen, alle Handys und den Fernseher koppeln, Alltagstest | geplant |
 
 ## Später (bewusst nicht jetzt)

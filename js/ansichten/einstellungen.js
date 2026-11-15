@@ -1,10 +1,11 @@
-// #/einstellungen – Wochenaufgaben, Handy einladen (QR-Code), Mitglieder, Geräte.
+// #/einstellungen – Wochenaufgaben, Handy einladen (QR-Code), Mitglieder, Tablet-PIN, Geräte.
 // Alles live aus Firestore, als schlichte Listen. Der Admin (Christoph) legt hier Mitglieder
-// an (auch Roboter) und ändert Name und Farbe.
+// an (auch Roboter), ändert Name und Farbe und legt die Tablet-PIN fest.
 
 import {
   holeZustand, abonniere, mitglied, geraetEntfernen, codeErneuern, istAdmin,
   einladungsLink, einladungsCode, aufgabeAnlegen, aufgabeUmbenennen, aufgabeLoeschen, aufwandSetzen,
+  tabletPinSetzen, beobachteTabletPin,
 } from '../store.js';
 import { APP_VERSION } from '../config.js';
 import { el, fuelle, avatar, qrCode, aufwandUmschalter } from '../ui.js';
@@ -48,10 +49,38 @@ export function einstellungen(ziel) {
     el('button', { class: 'knopf knopf-primaer knopf-klein', type: 'submit', title: 'Hinzufügen', 'aria-label': 'Hinzufügen' }, '+'),
   );
 
+  // Tablet-PIN (nur Admin): Formular bleibt wie neuFeld über das Neuzeichnen hinweg erhalten.
+  let pinGesetzt = null; // null = wird geladen
+  let pinMeldung = '';
+  const pinFeld = el('input', {
+    inputmode: 'numeric', maxlength: 8, autocomplete: 'off', placeholder: 'Neue PIN (4–8 Ziffern)', 'aria-label': 'Neue Tablet-PIN',
+  });
+  const pinForm = el(
+    'form',
+    {
+      class: 'zeile zeile-neu',
+      onsubmit: (e) => {
+        e.preventDefault();
+        const pin = pinFeld.value.trim();
+        if (!/^[0-9]{4,8}$/.test(pin)) {
+          alert('Die PIN besteht aus 4 bis 8 Ziffern.');
+          return;
+        }
+        tabletPinSetzen(pin).then(() => {
+          pinMeldung = `Neue PIN gespeichert: ${pin}`;
+          zeichne();
+        }).catch(fehlgeschlagen);
+        pinFeld.value = '';
+      },
+    },
+    pinFeld,
+    el('button', { class: 'knopf knopf-primaer knopf-klein', type: 'submit' }, 'Speichern'),
+  );
   const zeichne = () => {
     const z = holeZustand();
     const istPerson = z.geraet && z.geraet.rolle === 'person';
     const neuFeldHatteFokus = document.activeElement === neuFeld;
+    const pinFeldHatteFokus = document.activeElement === pinFeld;
 
     fuelle(wurzel,
       el('header', { class: 'kopfleiste' }, el('div', { class: 'kopfleiste-text' }, el('h1', {}, 'Einstellungen'))),
@@ -84,6 +113,13 @@ export function einstellungen(ziel) {
         : el('div', { class: 'gruppe mitglieder-reihe' },
           z.mitglieder.map((m) => el('div', { class: 'mitglied' }, avatar(m), el('span', {}, m.name))))),
 
+      istAdmin() && abschnitt('Tablet-PIN', el('div', { class: 'gruppe' },
+        el('p', { class: 'einstellung-text' },
+          'Auf einem Tablet oder gemeinsamen Laptop (Gerät ohne Person) lassen sich Karten nur mit dieser PIN verschieben. ',
+          pinGesetzt === null ? '' : pinGesetzt ? 'Eine PIN ist festgelegt.' : 'Noch keine PIN festgelegt – bis dahin kann dort niemand etwas ändern.'),
+        pinForm,
+        pinMeldung && el('p', { class: 'einstellung-text' }, pinMeldung))),
+
       abschnitt('Geräte', el('ul', { class: 'gruppe' }, sortierteGeraete(z).map((g) => el(
         'li',
         { class: 'zeile' },
@@ -101,10 +137,19 @@ export function einstellungen(ziel) {
       el('p', { class: 'fusszeile' }, `Putzteufel ${APP_VERSION}`),
     );
     if (neuFeldHatteFokus) neuFeld.focus();
+    if (pinFeldHatteFokus) pinFeld.focus();
   };
 
   zeichne();
-  return abonniere(zeichne);
+  const abmelden = abonniere(zeichne);
+  const pinAbmelden = istAdmin() ? beobachteTabletPin((ja) => {
+    pinGesetzt = ja;
+    zeichne();
+  }) : () => {};
+  return () => {
+    abmelden();
+    pinAbmelden();
+  };
 }
 
 function abschnitt(titel, ...inhalt) {

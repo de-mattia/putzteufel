@@ -1203,6 +1203,88 @@ html[data-route='/board'] body {
   color: inherit;
 }
 
+/* Tablet-PIN: Schloss im Board-Kopf und Ziffernblock */
+
+.board-schloss.offen {
+  background: var(--orange);
+  color: #120f1a;
+}
+
+.pin-dialog {
+  width: min(21rem, calc(100vw - 2rem));
+  text-align: center;
+}
+
+.pin-punkte {
+  display: flex;
+  justify-content: center;
+  gap: 0.7rem;
+  min-height: 1.1rem;
+}
+
+.pin-punkt {
+  width: 1.1rem;
+  height: 1.1rem;
+  border: 0.15rem solid #8f88a8;
+  border-radius: 50%;
+}
+
+.pin-punkt.voll {
+  border-color: #f6f3fb;
+  background: #f6f3fb;
+}
+
+.pin-meldung {
+  min-height: 1.3em;
+  margin: -0.3rem 0;
+  color: #ffb4ae;
+  font-size: 0.95rem;
+}
+
+.pin-tasten {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.6rem;
+}
+
+.pin-taste {
+  min-height: 3.6rem;
+  border: 0;
+  border-radius: 1rem;
+  background: #1b1826;
+  color: inherit;
+  font-size: 1.6rem;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.pin-taste:active:not(:disabled) {
+  background: #363149;
+}
+
+.pin-tasten.prueft .pin-taste {
+  opacity: 0.5;
+}
+
+.pin-taste-leise {
+  color: #aaa3c0;
+}
+
+.pin-taste-ok {
+  background: var(--rot);
+  color: #fff;
+  font-size: 1.3rem;
+}
+
+.pin-taste-ok:active:not(:disabled) {
+  background: #d93a30;
+}
+
+.pin-dialog .dialog-knoepfe {
+  justify-content: center;
+}
+
 .karte .aufwand-marke {
   flex: none;
   margin-left: 0;
@@ -1264,8 +1346,57 @@ html[data-route='/board'] body {
   font-size: 1rem;
 }
 
+/* Tablet im Hochformat: ebenfalls drei Spalten nebeneinander (Karten lassen sich ohne
+   Scrollen in eine andere Spalte ziehen), Schrift nach der Breite. */
+@media (min-width: 700px) and (orientation: portrait) {
+  html[data-route='/board'] {
+    font-size: min(1.9vw, 1.2vh);
+  }
+
+  html[data-route='/board'] .navigation {
+    display: none;
+  }
+
+  html[data-route='/board'] body {
+    overflow: hidden;
+  }
+
+  .board-kopf {
+    flex-wrap: wrap;
+    gap: 0.8rem 1.5rem;
+  }
+
+  .board-fortschritt {
+    order: 3;
+    flex-basis: 100%;
+    width: auto;
+  }
+
+  .board-fortschritt-text {
+    text-align: left;
+  }
+
+  .spalte-kopf {
+    gap: 0.4rem;
+    font-size: 1.35rem;
+  }
+
+  /* Schmale Spalten: keine zweite Kartenspalte, sondern in der Spalte scrollen. */
+  .spalte-liste {
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .spalte-liste .karte {
+    flex: none;
+    min-height: 3.3rem;
+  }
+}
+
 /* Board auf schmalen Bildschirmen (Handy): Spalten untereinander, Seite scrollt */
-@media (max-width: 899px), (orientation: portrait) {
+@media (max-width: 899px) and (orientation: landscape), (max-width: 699px) {
   .board {
     grid-template-rows: auto auto auto;
     height: auto;

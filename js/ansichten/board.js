@@ -2,14 +2,17 @@
 // Karten lassen sich per Drag & Drop in eine andere Spalte schieben (Maus sofort,
 // Touch nach kurzem Gedrückthalten). Ein Klick auf eine übernommene Karte fragt
 // „Wer macht mit?“. Die Ansicht aktualisiert sich selbst.
+// Ein Gerät ohne Person (Tablet, gemeinsamer Laptop) fragt vor jeder Änderung und vor dem
+// Join-QR-Code nach der Tablet-PIN (js/tablet-sperre.js).
 
 import {
   holeZustand, abonniere, aktuelleWoche, mitglied, ichBin, personen, beteiligte, beteiligteSetzen,
-  statusSetzen, einladungsLink, aufwandGewicht,
+  statusSetzen, einladungsLink, einladungsLinkHolen, aufwandGewicht, brauchtPin,
 } from '../store.js';
 import { karten } from '../woche.js';
 import { el, fuelle, avatar, avatarGruppe, grossMarke, datumLang, wechselText, qrCode, STATUS_NAMEN } from '../ui.js';
 import { beteiligteDialog } from '../beteiligte.js';
+import { tabletSperre } from '../tablet-sperre.js';
 
 const SPALTEN = ['offen', 'uebernommen', 'erledigt'];
 const ZIEH_SCHWELLE = 6; // px, ab hier wird aus einem Klick ein Ziehen
@@ -18,9 +21,9 @@ const TOUCH_HALTEN_MS = 250;
 export function board(ziel) {
   const wurzel = el('div', { class: 'board' });
   const auswahl = personenAuswahl();
-  const join = joinDialog();
   const mitmachen = beteiligteDialog({ board: true });
-  ziel.append(wurzel, auswahl.dialog, join.dialog, mitmachen.dialog);
+  const sperre = tabletSperre(() => zeichne());
+  ziel.append(wurzel, auswahl.dialog, mitmachen.dialog, sperre.dialog);
 
   let alle = [];
   let nachholen = false;
@@ -39,7 +42,7 @@ export function board(ziel) {
     const erledigt = alle.filter((k) => k.status === 'erledigt').length;
 
     fuelle(wurzel,
-      kopf(jetzt, woche, erledigt, alle, join.zeigen),
+      kopf(jetzt, woche, erledigt, alle, { joinZeigen: join.zeigen, sperre }),
       el('div', { class: 'board-spalten' }, SPALTEN.map((status) => spalte(status, alle.filter((k) => k.status === status)))),
       fuss(zustand),
     );
@@ -47,13 +50,22 @@ export function board(ziel) {
 
   const fehlgeschlagen = (fehler) => {
     console.error(fehler);
+    // Freigabe abgelaufen (30 Minuten) oder PIN inzwischen geändert: wieder sperren.
+    if (fehler && fehler.code === 'permission-denied' && brauchtPin()) {
+      sperre.sperren();
+      alert('Die Freigabe ist abgelaufen. Bitte die PIN neu eingeben und es noch einmal versuchen.');
+      return;
+    }
     alert('Das hat nicht geklappt. Bitte erneut versuchen.');
   };
+  const join = joinDialog(sperre, fehlgeschlagen);
+  wurzel.after(join.dialog);
 
   // Wer bekommt die Karte? „Übernommen“ ↔ „Erledigt“ behält alle Beteiligten, sonst die Person
   // dieses Geräts; ein Gerät ohne Person (gemeinsamer Laptop) fragt nach.
   async function ablegen(k, zielStatus) {
     if (zielStatus === k.status) return;
+    if (!(await sperre.sicherstellen())) return;
     let ids = [];
     if (zielStatus !== 'offen') {
       ids = beteiligte(k);
@@ -66,6 +78,7 @@ export function board(ziel) {
   // Klick (ohne Ziehen) auf eine übernommene Karte: Helfer hinzufügen oder entfernen.
   async function antippen(k) {
     if (k.status !== 'uebernommen') return;
+    if (!(await sperre.sicherstellen())) return;
     const ids = await mitmachen.frage(k);
     if (ids) beteiligteSetzen(k, ids).catch(fehlgeschlagen);
   }
@@ -163,12 +176,13 @@ export function board(ziel) {
     window.removeEventListener('pointercancel', beiAbbruch);
     window.removeEventListener('touchmove', beiTouch);
     wachFreigeben();
+    sperre.beenden();
   };
 }
 
 // Text zählt Aufgaben („11 von 18 erledigt“), der Balken ist nach Aufwand gewichtet
 // (eine große Aufgabe ist doppelt so lang wie eine kleine).
-function kopf(jetzt, woche, erledigt, alle, joinZeigen) {
+function kopf(jetzt, woche, erledigt, alle, { joinZeigen, sperre }) {
   const gesamt = alle.length;
   const summe = alle.reduce((n, k) => n + aufwandGewicht(k), 0);
   const geschafft = alle.filter((k) => k.status === 'erledigt').reduce((n, k) => n + aufwandGewicht(k), 0);
@@ -204,12 +218,20 @@ function kopf(jetzt, woche, erledigt, alle, joinZeigen) {
         el('div', { class: 'balken-fuellung', style: { width: `${anteil}%` } }),
       ),
     ),
-    einladungsLink() && el('button', { class: 'knopf board-join', type: 'button', onclick: joinZeigen }, 'Join'),
+    // Gerät ohne Person: Schloss zum Ent- und Sperren (entsperrt wird auch beim ersten Verschieben).
+    brauchtPin() && (sperre.istEntsperrt()
+      ? el('button', { class: 'knopf board-join board-schloss offen', type: 'button', onclick: sperre.sperren }, '🔓 Sperren')
+      : el('button', {
+        class: 'knopf board-join board-schloss', type: 'button', title: 'Bearbeiten – PIN eingeben',
+        'aria-label': 'Bearbeiten – PIN eingeben', onclick: () => sperre.sicherstellen(),
+      }, '🔒')),
+    (einladungsLink() || brauchtPin()) && el('button', { class: 'knopf board-join', type: 'button', onclick: joinZeigen }, 'Join'),
   );
 }
 
-// QR-Code mit dem Einladungslink, damit ein Handy beitreten kann.
-function joinDialog() {
+// QR-Code mit dem Einladungslink, damit ein Handy beitreten kann. Ein Gerät ohne Person zeigt
+// ihn nur nach der Tablet-PIN (sonst könnte jeder sein Handy koppeln).
+function joinDialog(sperre, beiFehler) {
   const qr = el('div', { class: 'qr board-qr' });
   const dialog = el(
     'dialog',
@@ -221,8 +243,15 @@ function joinDialog() {
       el('div', { class: 'dialog-knoepfe' }, el('button', { class: 'knopf knopf-zweit' }, 'Schließen'))),
   );
 
-  function zeigen() {
-    const link = einladungsLink();
+  async function zeigen() {
+    if (!(await sperre.sicherstellen())) return;
+    let link = einladungsLink();
+    try {
+      if (!link) link = await einladungsLinkHolen();
+    } catch (fehler) {
+      beiFehler(fehler);
+      return;
+    }
     if (!link) return;
     fuelle(qr, qrCode(link));
     dialog.showModal();

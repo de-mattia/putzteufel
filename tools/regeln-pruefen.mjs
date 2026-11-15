@@ -180,6 +180,39 @@ await erwarte('Beitreten mit richtigem Code', true, () => beitritt(fernseher, co
 await erwarte('Beitrittscode lesen, solange noch „neu“', false, () => lesen(fernseher, `${h}/geheim/beitritt`));
 await erwarte('Karte verschieben, solange noch „neu“', false, () => schreiben(fernseher, [karte('bad', { status: 'uebernommen', uebernommenVon: 'sandra', statusWoche: '2026-W43' })]));
 await erwarte('Rolle „Anzeige“ wählen', true, () => rolle(fernseher, 'anzeige'));
+
+console.log('\nTablet-PIN (Gerät ohne Person)');
+const entsperren = (geraet, pin, extra = {}, fuer = geraet) => schreiben(geraet, [{
+  art: 'setzen', pfad: `${h}/entsperrt/${fuer.uid}`, zeit: extra.seit ? [] : ['seit'], daten: { pin, ...extra },
+}]);
+const tabletPin = (geraet, daten) => schreiben(geraet, [{ art: 'setzen', pfad: `${h}/geheim/tablet`, daten }]);
+await erwarte('Karte verschieben ohne PIN', false, () => schreiben(fernseher, [karte('bad', { status: 'uebernommen', uebernommenVon: 'sandra', statusWoche: '2026-W43' })]));
+await erwarte('Verlaufseintrag ohne PIN', false, () => schreiben(fernseher, [eintrag('Bad & WC putzen')]));
+await erwarte('Beitrittscode lesen ohne PIN', false, () => lesen(fernseher, `${h}/geheim/beitritt`));
+await erwarte('Karte ohne PIN nach „Offen“ (aktuelle Woche)', false, () => schreiben(fernseher, [karte('bad', { ...OFFEN, helfer: [], statusWoche: '2026-W43' })]));
+await schreiben(gruender, [
+  karte('bad', { status: 'erledigt', uebernommenVon: 'christoph', helfer: [], statusWoche: '2026-W42' }),
+  karte('keller', { status: 'uebernommen', uebernommenVon: 'christoph', helfer: [], statusWoche: '2026-W42' }),
+]);
+// Den Wochenwechsel zieht das nächste Handy nach; die Anzeige rechnet ihn nur aus.
+await erwarte('Wochenkarte ohne PIN zurücksetzen (Wochenwechsel)', false, () => schreiben(fernseher, [karte('bad', { ...OFFEN, helfer: [] })]));
+await erwarte('Einmalige Aufgabe ohne PIN zurücksetzen', false, () => schreiben(fernseher, [karte('keller', { ...OFFEN, helfer: [] })]));
+await erwarte('Entsperren, bevor eine PIN festgelegt ist', false, () => entsperren(fernseher, '4711'));
+await erwarte('Tablet-PIN festlegen (Anzeige)', false, () => tabletPin(fernseher, { pin: '4711' }));
+await erwarte('Tablet-PIN mit Buchstaben', false, () => tabletPin(gruender, { pin: '47a1' }));
+await erwarte('Tablet-PIN mit 3 Ziffern', false, () => tabletPin(gruender, { pin: '471' }));
+await erwarte('Tablet-PIN mit 9 Ziffern', false, () => tabletPin(gruender, { pin: '123456789' }));
+await erwarte('Tablet-PIN mit Zusatzfeld', false, () => tabletPin(gruender, { pin: '4711', hinweis: 'x' }));
+await erwarte('Tablet-PIN festlegen (Admin)', true, () => tabletPin(gruender, { pin: '4711' }));
+await erwarte('Tablet-PIN lesen (Admin)', true, () => lesen(gruender, `${h}/geheim/tablet`));
+await erwarte('Tablet-PIN lesen (Anzeige)', false, () => lesen(fernseher, `${h}/geheim/tablet`));
+await erwarte('Entsperren mit falscher PIN', false, () => entsperren(fernseher, '1234'));
+await erwarte('Entsperren mit Zusatzfeld', false, () => entsperren(fernseher, '4711', { mitglied: 'sandra' }));
+await erwarte('Entsperren mit eigener Uhrzeit', false, () => entsperren(fernseher, '4711', { seit: '2026-11-15' }));
+await erwarte('Entsperren für ein anderes Gerät', false, () => entsperren(gruender, '4711', {}, fernseher));
+await erwarte('Entsperren als Person', false, () => entsperren(gruender, '4711'));
+await erwarte('Entsperren mit richtiger PIN', true, () => entsperren(fernseher, '4711'));
+await erwarte('Freigabe lesen', false, () => lesen(fernseher, `${h}/entsperrt/${fernseher.uid}`));
 await erwarte('Karte nach „Übernommen“ ziehen (Person gewählt)', true, () => schreiben(fernseher, [karte('bad', { status: 'uebernommen', uebernommenVon: 'sandra', statusWoche: '2026-W43' })]));
 await erwarte('Karte nach „Erledigt“ ziehen mit Verlaufseintrag', true, () => schreiben(fernseher, [
   karte('bad', { status: 'erledigt', uebernommenVon: 'sandra', statusWoche: '2026-W43' }), eintrag('Bad & WC putzen'),
@@ -201,9 +234,15 @@ await erwarte('Verlaufseintrag mit Zusatzfeld', false, () => schreiben(fernseher
 await erwarte('Sich selbst zur Person machen', false, () => rolle(fernseher, 'person', 'sandra'));
 await erwarte('Mitglied anlegen', false, () => schreiben(fernseher, [{ art: 'anlegen', pfad: `${h}/members/x`, daten: { name: 'X', farbe: '#000000', reihenfolge: 9 } }]));
 await erwarte('Profilbild setzen', false, () => schreiben(fernseher, [{ art: 'aendern', pfad: `${h}/members/sandra`, daten: { bild: BILD } }]));
-await erwarte('Beitrittscode lesen (Join-Knopf am Board)', true, () => lesen(fernseher, `${h}/geheim/beitritt`));
+await erwarte('Beitrittscode lesen (Join-Knopf am Board, entsperrt)', true, () => lesen(fernseher, `${h}/geheim/beitritt`));
 await erwarte('Beitrittscode ändern', false, () => schreiben(fernseher, [{ art: 'setzen', pfad: `${h}/geheim/beitritt`, daten: { code: kennung() } }]));
 await erwarte('Anderes Gerät entfernen', false, () => schreiben(fernseher, [{ art: 'loeschen', pfad: `${h}/devices/${gruender.uid}` }]));
+await erwarte('Tablet-PIN ändern (Admin)', true, () => tabletPin(gruender, { pin: '08151234' }));
+await erwarte('Karte verschieben mit Freigabe der alten PIN', false, () => schreiben(fernseher, [karte('bad', { status: 'uebernommen', uebernommenVon: 'sandra', statusWoche: '2026-W43' })]));
+await erwarte('Mit der neuen PIN entsperren', true, () => entsperren(fernseher, '08151234'));
+await erwarte('Karte verschieben (neu entsperrt)', true, () => schreiben(fernseher, [karte('bad', { status: 'uebernommen', uebernommenVon: 'sandra', statusWoche: '2026-W43' })]));
+await erwarte('Sperren (Freigabe löschen)', true, () => schreiben(fernseher, [{ art: 'loeschen', pfad: `${h}/entsperrt/${fernseher.uid}` }]));
+await erwarte('Karte verschieben nach dem Sperren', false, () => schreiben(fernseher, [karte('bad', { ...OFFEN, helfer: [] })]));
 
 console.log('\nZweites Handy (Person)');
 await erwarte('Beitreten mit richtigem Code', true, () => beitritt(handy, code));
@@ -214,6 +253,9 @@ await erwarte('Mitglied anlegen (keine Admin-Rechte)', false, () => schreiben(ha
 await erwarte('Anderes Mitglied umbenennen (keine Admin-Rechte)', false, () => schreiben(handy, [{ art: 'aendern', pfad: `${h}/members/christoph`, daten: { name: 'X' } }]));
 await erwarte('Als Helfer übernehmen', true, () => schreiben(handy, [karte('bad', { status: 'uebernommen', uebernommenVon: 'christoph', helfer: ['sandra'], statusWoche: '2026-W43' })]));
 await erwarte('Beitrittscode lesen (für den QR-Code)', true, () => lesen(handy, `${h}/geheim/beitritt`));
+await erwarte('Tablet-PIN lesen (keine Admin-Rechte)', false, () => lesen(handy, `${h}/geheim/tablet`));
+await erwarte('Tablet-PIN festlegen (keine Admin-Rechte)', false, () => tabletPin(handy, { pin: '0000' }));
+await erwarte('Freigabe eines anderen Geräts löschen (Person)', true, () => schreiben(handy, [{ art: 'loeschen', pfad: `${h}/entsperrt/${fernseher.uid}` }]));
 await erwarte('Eigenes Profilbild setzen', true, () => schreiben(handy, [{ art: 'aendern', pfad: `${h}/members/sandra`, daten: { bild: BILD } }]));
 await erwarte('Profilbild einer anderen Person setzen', false, () => schreiben(handy, [{ art: 'aendern', pfad: `${h}/members/christoph`, daten: { bild: BILD } }]));
 await erwarte('Profilbild, das kein JPEG ist', false, () => schreiben(handy, [{ art: 'aendern', pfad: `${h}/members/sandra`, daten: { bild: 'javascript:alert(1)' } }]));

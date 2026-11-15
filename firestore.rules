@@ -4,10 +4,11 @@ rules_version = '2';
 //
 // Grundsatz: Zugriff nur für Geräte, die an den Haushalt gekoppelt sind, d. h.
 // households/{hid}/devices/{uid} existiert für die anonyme Anmeldung des Geräts.
-// Rollen eines Geräts: 'person' (darf schreiben), 'anzeige' (Fernseher: darf Karten auf
-// dem Board verschieben und Verlaufseinträge anlegen, sonst nur lesen) und 'neu' (gerade
-// beigetreten, wählt noch „Ich bin …“; nur lesen). Mitglieder anlegen und bearbeiten darf
-// nur der Admin (Christoph). Roboter sind Mitglieder ohne eigenes Gerät.
+// Rollen eines Geräts: 'person' (darf schreiben), 'anzeige' (Fernseher, Tablet, gemeinsamer
+// Laptop: liest; nach Eingabe der Tablet-PIN darf es Karten auf dem Board verschieben,
+// Verlaufseinträge anlegen und den Beitrittscode lesen) und 'neu' (gerade beigetreten, wählt
+// noch „Ich bin …“; nur lesen). Mitglieder anlegen und bearbeiten sowie die Tablet-PIN
+// festlegen darf nur der Admin (Christoph). Roboter sind Mitglieder ohne eigenes Gerät.
 //
 // Einspielen: npx firebase-tools@15.34.0 deploy --only firestore:rules
 // Prüfen (Emulator): siehe tools/regeln-pruefen.mjs
@@ -142,6 +143,27 @@ service cloud.firestore {
         && gueltigesBild();
     }
 
+    function entsperrtPfad(hid) {
+      return /databases/$(database)/documents/households/$(hid)/entsperrt/$(request.auth.uid);
+    }
+
+    function tabletPinPfad(hid) {
+      return /databases/$(database)/documents/households/$(hid)/geheim/tablet;
+    }
+
+    // Tablet-PIN: 4 bis 8 Ziffern.
+    function gueltigePin() {
+      return nurFelder(['pin']) && neu().pin is string && neu().pin.matches('^[0-9]{4,8}$');
+    }
+
+    // Ein Gerät ohne Person ist entsperrt, wenn es die aktuelle Tablet-PIN vor höchstens
+    // 30 Minuten eingegeben hat. Eine neue PIN macht alle bisherigen Freigaben ungültig.
+    function tabletEntsperrt(hid) {
+      return exists(entsperrtPfad(hid)) && exists(tabletPinPfad(hid))
+        && get(entsperrtPfad(hid)).data.pin == get(tabletPinPfad(hid)).data.pin
+        && get(entsperrtPfad(hid)).data.seit + duration.value(30, 'm') > request.time;
+    }
+
     // Ein Gerät kann nur zu einer Person gehören, nicht zu einem Roboter.
     function istPersonMitglied(hid, mid) {
       return exists(mitgliedPfad(hid, mid)) && get(mitgliedPfad(hid, mid)).data.get('art', 'person') == 'person';
@@ -175,16 +197,35 @@ service cloud.firestore {
         && getAfter(eigenesGeraetPfad(hid)).data.rolle == 'person';
       allow update, delete: if false;
 
-      // Beitrittscode: für Außenstehende und neue Geräte nicht lesbar. Die Beitrittsregel unten
-      // prüft ihn per get(). Personen und Anzeigen dürfen ihn lesen, um den Einladungs-QR-Code zu
-      // zeigen (Einstellungen bzw. Join-Knopf am Board).
+      // beitritt: Beitrittscode, für Außenstehende und neue Geräte nicht lesbar. Die
+      // Beitrittsregel unten prüft ihn per get(). Personen dürfen ihn lesen (QR-Code in den
+      // Einstellungen), Geräte ohne Person nur entsperrt (Join-Knopf am Board).
+      // tablet: die Tablet-PIN; lesen und festlegen darf sie nur der Admin.
       match /geheim/{dok} {
-        allow read: if istPerson(hid) || istAnzeige(hid);
-        allow create: if dok == 'beitritt' && istGruender(hid)
-          && nurFelder(['code']) && gueltigerCode(neu().code);
-        allow update: if dok == 'beitritt' && istPerson(hid)
-          && nurFelder(['code']) && gueltigerCode(neu().code);
+        allow read: if (dok == 'beitritt' && (istPerson(hid) || (istAnzeige(hid) && tabletEntsperrt(hid))))
+          || (dok == 'tablet' && istAdmin(hid));
+        allow create: if (dok == 'beitritt' && istGruender(hid)
+            && nurFelder(['code']) && gueltigerCode(neu().code))
+          || (dok == 'tablet' && istAdmin(hid) && gueltigePin());
+        allow update: if (dok == 'beitritt' && istPerson(hid)
+            && nurFelder(['code']) && gueltigerCode(neu().code))
+          || (dok == 'tablet' && istAdmin(hid) && gueltigePin());
         allow delete: if false;
+      }
+
+      // Tablet-Modus: Ein Gerät ohne Person entsperrt sich mit der Tablet-PIN. Diese Regel ist
+      // die PIN-Prüfung – das Dokument entsteht nur mit der richtigen PIN. Lesen darf es
+      // niemand; sperren (löschen) darf das Gerät selbst oder eine Person.
+      match /entsperrt/{uid} {
+        allow read: if false;
+        allow create, update: if angemeldet()
+          && uid == request.auth.uid
+          && istAnzeige(hid)
+          && nurFelder(['pin', 'seit'])
+          && neu().seit == request.time
+          && exists(tabletPinPfad(hid))
+          && neu().pin == get(tabletPinPfad(hid)).data.pin;
+        allow delete: if angemeldet() && (uid == request.auth.uid || istPerson(hid));
       }
 
       match /members/{mid} {
@@ -236,14 +277,16 @@ service cloud.firestore {
         allow delete: if angemeldet() && (uid == request.auth.uid || istPerson(hid));
       }
 
-      // Aufgaben: Personen verwalten sie (anlegen, umbenennen, löschen); die Anzeige darf
-      // nur Status, Person und Helfer ändern (Karten auf dem Board verschieben).
+      // Aufgaben: Personen verwalten sie (anlegen, umbenennen, löschen) und ziehen den
+      // Wochenwechsel nach; ein Gerät ohne Person darf mit Tablet-PIN nur Status, Person und
+      // Helfer ändern (Karten auf dem Board verschieben).
       match /tasks/{tid} {
         allow read: if gekoppelt(hid);
         allow create: if istPerson(hid) && gueltigeAufgabe() && neu().erstelltAm == request.time;
         allow update: if gueltigeAufgabe() && neu().erstelltAm == resource.data.erstelltAm && (
           istPerson(hid)
-          || (istAnzeige(hid) && geaendert().hasOnly(['status', 'uebernommenVon', 'helfer', 'statusWoche']))
+          || (istAnzeige(hid) && geaendert().hasOnly(['status', 'uebernommenVon', 'helfer', 'statusWoche'])
+            && tabletEntsperrt(hid))
         );
         allow delete: if istPerson(hid);
       }
@@ -251,7 +294,7 @@ service cloud.firestore {
       // Verlauf: nur anhängen, nie ändern oder löschen.
       match /log/{eid} {
         allow read: if gekoppelt(hid);
-        allow create: if (istPerson(hid) || istAnzeige(hid))
+        allow create: if (istPerson(hid) || (istAnzeige(hid) && tabletEntsperrt(hid)))
           && nurFelder(['aufgabe', 'titel', 'erledigtVon', 'helfer', 'zeitpunkt', 'kw', 'aufwand'])
           && gueltigerAufwand()
           && gueltigeHelfer()
