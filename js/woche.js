@@ -45,15 +45,20 @@ export function putzwoche(jetzt = new Date(), wechsel = STANDARD_WECHSEL) {
 }
 
 // Effektiver Zustand einer Karte in der angegebenen Putzwoche.
-// Liefert null, wenn die Karte nicht (mehr) angezeigt wird.
+// Liefert null, wenn die Karte nicht (mehr) angezeigt wird. Helfer gibt es nur bei
+// übernommenen und erledigten Karten (ältere Karten haben das Feld nicht).
 export function effektiv(aufgabe, wochenSchluessel) {
-  if (aufgabe.typ === 'woche' && aufgabe.statusWoche !== wochenSchluessel) {
-    return { status: 'offen', uebernommenVon: null };
-  }
+  const offen = { status: 'offen', uebernommenVon: null, helfer: [] };
+  if (aufgabe.typ === 'woche' && aufgabe.statusWoche !== wochenSchluessel) return offen;
   if (aufgabe.typ === 'einmalig' && aufgabe.status === 'erledigt' && aufgabe.statusWoche !== wochenSchluessel) {
     return null;
   }
-  return { status: aufgabe.status, uebernommenVon: aufgabe.uebernommenVon };
+  if (aufgabe.status === 'offen') return offen;
+  return {
+    status: aufgabe.status,
+    uebernommenVon: aufgabe.uebernommenVon,
+    helfer: Array.isArray(aufgabe.helfer) ? aufgabe.helfer : [],
+  };
 }
 
 // Alle sichtbaren Karten der Woche, sortiert nach Titel.

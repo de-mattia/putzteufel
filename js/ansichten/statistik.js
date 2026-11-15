@@ -1,5 +1,6 @@
 // #/statistik – wer hat wie viel erledigt? Ausgewertet wird der Verlauf (log): diese Woche
 // und insgesamt. Die Balkenlänge richtet sich nach dem Aufwand (große Aufgabe zählt doppelt).
+// Helfer bekommen die Aufgabe voll gutgeschrieben, genau wie die Hauptperson.
 
 import { holeZustand, abonniere, aktuelleWoche, beobachteVerlauf, aufwandGewicht } from '../store.js';
 import { el, fuelle, avatar } from '../ui.js';
@@ -38,7 +39,7 @@ export function statistik(ziel) {
 function auswerten(mitglieder, eintraege) {
   return mitglieder
     .map((m) => {
-      const eigene = eintraege.filter((e) => e.erledigtVon === m.id);
+      const eigene = eintraege.filter((e) => e.erledigtVon === m.id || (Array.isArray(e.helfer) && e.helfer.includes(m.id)));
       return {
         m,
         anzahl: eigene.length,

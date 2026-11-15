@@ -1,12 +1,14 @@
 // #/einstellungen – Wochenaufgaben, Handy einladen (QR-Code), Mitglieder, Geräte.
-// Alles live aus Firestore, als schlichte Listen.
+// Alles live aus Firestore, als schlichte Listen. Der Admin (Christoph) legt hier Mitglieder
+// an (auch Roboter) und ändert Name und Farbe.
 
 import {
-  holeZustand, abonniere, mitglied, geraetEntfernen, codeErneuern,
+  holeZustand, abonniere, mitglied, geraetEntfernen, codeErneuern, istAdmin,
   einladungsLink, einladungsCode, aufgabeAnlegen, aufgabeUmbenennen, aufgabeLoeschen, aufwandSetzen,
 } from '../store.js';
 import { APP_VERSION } from '../config.js';
 import { el, fuelle, avatar, qrCode, aufwandUmschalter } from '../ui.js';
+import { mitgliedDialog } from '../mitglied-dialog.js';
 
 const fehlgeschlagen = (fehler) => {
   console.error(fehler);
@@ -15,7 +17,8 @@ const fehlgeschlagen = (fehler) => {
 
 export function einstellungen(ziel) {
   const wurzel = el('div', { class: 'seite einstellungen' });
-  ziel.append(wurzel);
+  const mitgliedBearbeiten = mitgliedDialog(fehlgeschlagen);
+  ziel.append(wurzel, mitgliedBearbeiten.dialog);
 
   // Bleibt über das Neuzeichnen hinweg erhalten, damit Eingaben nicht verloren gehen.
   const neuFeld = el('input', { maxlength: 80, autocomplete: 'off', placeholder: 'Neue Wochenaufgabe', 'aria-label': 'Neue Wochenaufgabe' });
@@ -68,8 +71,18 @@ export function einstellungen(ziel) {
 
       istPerson && abschnitt('Handy einladen', einladen()),
 
-      abschnitt('Mitglieder', el('div', { class: 'gruppe mitglieder-reihe' },
-        z.mitglieder.map((m) => el('div', { class: 'mitglied' }, avatar(m), el('span', {}, m.name))))),
+      abschnitt('Mitglieder', istAdmin()
+        ? el('div', { class: 'gruppe mitglieder-reihe' },
+          z.mitglieder.map((m) => el('button', {
+            class: 'mitglied mitglied-knopf', type: 'button', title: `${m.name} bearbeiten`,
+            onclick: () => mitgliedBearbeiten.oeffnen(m),
+          }, avatar(m), el('span', {}, m.name))),
+          el('button', {
+            class: 'mitglied mitglied-knopf', type: 'button', title: 'Mitglied hinzufügen',
+            onclick: () => mitgliedBearbeiten.oeffnen(),
+          }, el('span', { class: 'avatar avatar-neu', 'aria-hidden': 'true' }, '+'), el('span', {}, 'Neu')))
+        : el('div', { class: 'gruppe mitglieder-reihe' },
+          z.mitglieder.map((m) => el('div', { class: 'mitglied' }, avatar(m), el('span', {}, m.name))))),
 
       abschnitt('Geräte', el('ul', { class: 'gruppe' }, sortierteGeraete(z).map((g) => el(
         'li',

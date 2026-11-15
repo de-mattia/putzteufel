@@ -27,6 +27,7 @@ function wert(v) {
   if (typeof v === 'boolean') return { booleanValue: v };
   if (typeof v === 'number') return { integerValue: String(v) };
   if (typeof v === 'string') return { stringValue: v };
+  if (Array.isArray(v)) return { arrayValue: { values: v.map(wert) } };
   return { mapValue: { fields: felder(v) } };
 }
 
@@ -149,6 +150,30 @@ await erwarte('Aufgabe mit unbekanntem Aufwand anlegen', false, () => schreiben(
 await erwarte('Aufwand einer älteren Aufgabe (ohne Feld) setzen', true, () => schreiben(gruender, [karte('bad', { aufwand: 'gross' })]));
 await erwarte('Aufwand zurück auf klein', true, () => schreiben(gruender, [karte('bad', { aufwand: 'klein' })]));
 
+console.log('\nMitglieder verwalten (Admin = Christoph)');
+const neuesMitglied = (id, daten) => ({ art: 'anlegen', pfad: `${h}/members/${id}`, daten });
+await erwarte('Mitglied anlegen (Person)', true, () => schreiben(gruender, [neuesMitglied('oma', { name: 'Oma', farbe: '#22c55e', art: 'person', reihenfolge: 2 })]));
+await erwarte('Putzroboter anlegen', true, () => schreiben(gruender, [neuesMitglied('roboter', { name: 'Putzroboter', farbe: '#64748b', art: 'roboter', reihenfolge: 3 })]));
+await erwarte('Mitglied mit unbekannter Art anlegen', false, () => schreiben(gruender, [neuesMitglied('x4', { name: 'X', farbe: '#000000', art: 'katze', reihenfolge: 4 })]));
+await erwarte('Mitglied mit Zusatzfeld anlegen', false, () => schreiben(gruender, [neuesMitglied('x5', { name: 'X', farbe: '#000000', reihenfolge: 4, admin: true })]));
+await erwarte('Name und Farbe eines Mitglieds ändern', true, () => schreiben(gruender, [{ art: 'aendern', pfad: `${h}/members/sandra`, daten: { name: 'Sandra', farbe: '#9333ea' } }]));
+await erwarte('Art eines Mitglieds ändern', false, () => schreiben(gruender, [{ art: 'aendern', pfad: `${h}/members/oma`, daten: { art: 'roboter' } }]));
+await erwarte('Reihenfolge ändern', false, () => schreiben(gruender, [{ art: 'aendern', pfad: `${h}/members/oma`, daten: { reihenfolge: 0 } }]));
+await erwarte('Mitglied löschen', false, () => schreiben(gruender, [{ art: 'loeschen', pfad: `${h}/members/oma` }]));
+
+console.log('\nHelfer');
+await erwarte('Übernehmen mit Helfern', true, () => schreiben(gruender, [karte('bad', { status: 'uebernommen', uebernommenVon: 'christoph', helfer: ['sandra', 'roboter'], statusWoche: '2026-W43' })]));
+await erwarte('Helfer, die keine Liste sind', false, () => schreiben(gruender, [karte('bad', { helfer: 'sandra' })]));
+await erwarte('„Offen“ mit Helfern', false, () => schreiben(gruender, [karte('bad', { ...OFFEN, helfer: ['sandra'] })]));
+await erwarte('Erledigt mit Helfern im Verlauf', true, () => schreiben(gruender, [
+  karte('bad', { status: 'erledigt', uebernommenVon: 'christoph', helfer: ['sandra', 'roboter'], statusWoche: '2026-W43' }),
+  { ...eintrag('Bad & WC putzen'), daten: { aufgabe: 'bad', titel: 'Bad & WC putzen', erledigtVon: 'christoph', helfer: ['sandra', 'roboter'], kw: '2026-W43', aufwand: 'klein' } },
+]));
+await erwarte('Verlaufseintrag mit Helfern, die keine Liste sind', false, () => schreiben(gruender, [
+  { ...eintrag('X'), daten: { aufgabe: 'bad', titel: 'X', erledigtVon: 'christoph', helfer: 'sandra', kw: '2026-W43' } },
+]));
+await erwarte('Zurück nach „Offen“ ohne Helfer', true, () => schreiben(gruender, [karte('bad', { ...OFFEN, helfer: [] })]));
+
 console.log('\nFernseher (Anzeige)');
 await erwarte('Beitreten mit richtigem Code direkt als Anzeige', false, () => beitritt(fernseher, code, 'anzeige'));
 await erwarte('Beitreten mit richtigem Code', true, () => beitritt(fernseher, code));
@@ -160,6 +185,9 @@ await erwarte('Karte nach „Erledigt“ ziehen mit Verlaufseintrag', true, () =
   karte('bad', { status: 'erledigt', uebernommenVon: 'sandra', statusWoche: '2026-W43' }), eintrag('Bad & WC putzen'),
 ]));
 await erwarte('Karte zurück nach „Offen“', true, () => schreiben(fernseher, [karte('bad', OFFEN)]));
+await erwarte('Karte an „Alle“ (mit Helfern) übernehmen', true, () => schreiben(fernseher, [karte('bad', { status: 'uebernommen', uebernommenVon: 'christoph', helfer: ['sandra', 'oma'], statusWoche: '2026-W43' })]));
+await erwarte('Karte zurück nach „Offen“ (Helfer entfernt)', true, () => schreiben(fernseher, [karte('bad', { ...OFFEN, helfer: [] })]));
+await erwarte('Mitglied umbenennen', false, () => schreiben(fernseher, [{ art: 'aendern', pfad: `${h}/members/sandra`, daten: { name: 'X' } }]));
 await erwarte('Karte umbenennen', false, () => schreiben(fernseher, [karte('bad', { titel: 'gehackt' })]));
 await erwarte('Aufwand ändern', false, () => schreiben(fernseher, [karte('bad', { aufwand: 'gross' })]));
 await erwarte('Große Karte nach „Erledigt“ mit Aufwand im Verlauf', true, () => schreiben(fernseher, [
@@ -181,6 +209,10 @@ console.log('\nZweites Handy (Person)');
 await erwarte('Beitreten mit richtigem Code', true, () => beitritt(handy, code));
 await erwarte('„Ich bin Sandra“ wählen', true, () => rolle(handy, 'person', 'sandra'));
 await erwarte('Als Person ein nicht vorhandenes Mitglied wählen', false, () => rolle(handy, 'person', 'niemand'));
+await erwarte('Als Person den Putzroboter wählen', false, () => rolle(handy, 'person', 'roboter'));
+await erwarte('Mitglied anlegen (keine Admin-Rechte)', false, () => schreiben(handy, [neuesMitglied('x6', { name: 'X', farbe: '#000000', art: 'person', reihenfolge: 9 })]));
+await erwarte('Anderes Mitglied umbenennen (keine Admin-Rechte)', false, () => schreiben(handy, [{ art: 'aendern', pfad: `${h}/members/christoph`, daten: { name: 'X' } }]));
+await erwarte('Als Helfer übernehmen', true, () => schreiben(handy, [karte('bad', { status: 'uebernommen', uebernommenVon: 'christoph', helfer: ['sandra'], statusWoche: '2026-W43' })]));
 await erwarte('Beitrittscode lesen (für den QR-Code)', true, () => lesen(handy, `${h}/geheim/beitritt`));
 await erwarte('Eigenes Profilbild setzen', true, () => schreiben(handy, [{ art: 'aendern', pfad: `${h}/members/sandra`, daten: { bild: BILD } }]));
 await erwarte('Profilbild einer anderen Person setzen', false, () => schreiben(handy, [{ art: 'aendern', pfad: `${h}/members/christoph`, daten: { bild: BILD } }]));

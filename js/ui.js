@@ -41,21 +41,29 @@ export function textfarbe(hex) {
 
 const BILD_PRAEFIX = 'data:image/jpeg;base64,';
 
-// Profilbild (mit Ring in der Personenfarbe) oder Initiale im Farbkreis der Person;
-// leerer Kreis, wenn niemand zugeordnet ist.
+// Profilbild (mit Ring in der Personenfarbe) oder Initiale im Farbkreis der Person – ein Roboter
+// zeigt 🤖 statt der Initiale; leerer Kreis, wenn niemand zugeordnet ist.
 export function avatar(mitglied) {
   if (!mitglied) return el('span', { class: 'avatar avatar-leer', 'aria-hidden': 'true' });
   const bild = typeof mitglied.bild === 'string' && mitglied.bild.startsWith(BILD_PRAEFIX) ? mitglied.bild : null;
+  const roboter = mitglied.art === 'roboter';
   return el(
     'span',
     {
-      class: bild ? 'avatar avatar-bild' : 'avatar',
+      class: ['avatar', bild && 'avatar-bild', roboter && !bild && 'avatar-roboter'].filter(Boolean).join(' '),
       style: { '--farbe': mitglied.farbe, color: textfarbe(mitglied.farbe) },
       title: mitglied.name,
       'aria-label': mitglied.name,
     },
-    bild ? el('img', { src: bild, alt: '' }) : mitglied.name.charAt(0).toUpperCase(),
+    bild ? el('img', { src: bild, alt: '' }) : roboter ? '🤖' : mitglied.name.charAt(0).toUpperCase(),
   );
+}
+
+// Hauptperson groß, Helfer kleiner und überlappend daneben (Board-Karten, Listenzeilen).
+export function avatarGruppe(mitglieder) {
+  const [haupt, ...helfer] = mitglieder.filter(Boolean);
+  if (!helfer.length) return avatar(haupt);
+  return el('span', { class: 'avatar-gruppe' }, avatar(haupt), el('span', { class: 'helfer-avatare' }, helfer.map(avatar)));
 }
 
 const uhrzeitFormat = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit' });

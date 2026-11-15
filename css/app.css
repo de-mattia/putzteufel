@@ -224,6 +224,57 @@ select {
   opacity: 0.35;
 }
 
+/* Roboter: 🤖 statt Initiale; „Alle“ und „Neu“ als neutrale Kreise */
+.avatar-roboter,
+.avatar-alle {
+  font-weight: 400;
+}
+
+.avatar-alle {
+  --farbe: var(--flaeche-2);
+}
+
+.avatar-neu {
+  --farbe: transparent;
+  border: 2px dashed var(--text-2);
+  color: var(--text-2);
+  font-size: 1.3rem;
+  font-weight: 400;
+}
+
+/* Hauptperson und Helfer: Helfer kleiner und überlappend, mit Ring in der Hintergrundfarbe */
+.avatar-gruppe {
+  --ring: var(--flaeche);
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+
+.helfer-avatare {
+  display: inline-flex;
+  align-items: center;
+}
+
+.avatar-gruppe .helfer-avatare .avatar,
+.zeile-beteiligte .avatar {
+  width: 1.45rem;
+  height: 1.45rem;
+  margin-left: -0.15rem;
+  box-shadow: 0 0 0 0.12rem var(--ring, var(--flaeche));
+  font-size: 0.72rem;
+}
+
+.avatar-gruppe .helfer-avatare .avatar-bild,
+.zeile-beteiligte .avatar-bild {
+  box-shadow: 0 0 0 0.1rem var(--farbe), 0 0 0 0.22rem var(--ring, var(--flaeche));
+}
+
+.zeile-beteiligte {
+  display: flex;
+  margin-top: 0.3rem;
+  padding-left: 0.15rem;
+}
+
 .balken {
   height: 0.6rem;
   border-radius: 999px;
@@ -508,6 +559,54 @@ select {
   justify-items: center;
   gap: 0.3rem;
   font-size: 0.85rem;
+}
+
+/* Admin: Mitglieder antippen zum Bearbeiten, „Neu“ zum Anlegen */
+.mitglied-knopf {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.mitglied-vorschau {
+  display: flex;
+  justify-content: center;
+}
+
+.mitglied-vorschau .avatar {
+  width: 3.5rem;
+  height: 3.5rem;
+  font-size: 1.6rem;
+}
+
+.dialog label.dialog-zeile {
+  display: flex;
+}
+
+.dialog .farbwahl {
+  width: 4rem;
+  min-height: 2.5rem;
+  padding: 0.2rem;
+  cursor: pointer;
+}
+
+.dialog .dialog-haken {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-weight: 400;
+}
+
+.dialog .dialog-haken[hidden] {
+  display: none;
+}
+
+.dialog .dialog-haken input {
+  width: 1.3rem;
+  min-height: 0;
+  height: 1.3rem;
+  accent-color: var(--rot);
 }
 
 .einladen {
@@ -1016,6 +1115,14 @@ html[data-route='/board'] body {
   width: 2.2rem;
   height: 2.2rem;
   font-size: 1.1rem;
+}
+
+.karte .avatar-gruppe {
+  --ring: var(--b-karte);
+}
+
+.board-dialog .avatar-alle {
+  --farbe: #363149;
 }
 
 .karte-titel {

@@ -4,6 +4,7 @@
 
 import { firebase } from './firebase.js';
 import { putzwoche, STANDARD_WECHSEL } from './woche.js';
+import { ADMIN_MITGLIED } from './config.js';
 
 // Die Mitglieder von Zuhause (werden beim Einrichten angelegt).
 export const STANDARD_MITGLIEDER = [
@@ -57,6 +58,16 @@ export const aktuelleWoche = (jetzt = new Date()) =>
 export const mitglied = (id) => zustand.mitglieder.find((m) => m.id === id) || null;
 
 export const ichBin = () => (zustand.geraet ? mitglied(zustand.geraet.mitglied) : null);
+
+// Roboter (z. B. der Putzroboter) arbeiten mit, haben aber kein eigenes Gerät.
+export const istRoboter = (m) => Boolean(m) && m.art === 'roboter';
+
+// Alle Familienmitglieder ohne Roboter – das sind „Alle“.
+export const personen = () => zustand.mitglieder.filter((m) => !istRoboter(m));
+
+// Christoph darf Mitglieder anlegen und bearbeiten (die Regeln prüfen das ebenfalls).
+export const istAdmin = () => Boolean(zustand.geraet) && zustand.geraet.rolle === 'person'
+  && zustand.geraet.mitglied === ADMIN_MITGLIED;
 
 // ---------- Start und Live-Daten ----------
 
@@ -209,6 +220,17 @@ export function profilbildSetzen(bild) {
   return fb.fs.updateDoc(fb.fs.doc(haushaltRef(), 'members', zustand.geraet.mitglied), { bild });
 }
 
+// ---------- Mitglieder verwalten (nur Admin) ----------
+
+// Neues Mitglied ans Ende der Reihe; art 'person' (koppelt ein eigenes Handy) oder 'roboter'.
+export function mitgliedAnlegen({ name, farbe, art }) {
+  const reihenfolge = zustand.mitglieder.reduce((n, m) => Math.max(n, Number(m.reihenfolge) || 0), -1) + 1;
+  return fb.fs.addDoc(fb.fs.collection(haushaltRef(), 'members'), { name, farbe, art, reihenfolge });
+}
+
+export const mitgliedAendern = (id, { name, farbe }) =>
+  fb.fs.updateDoc(fb.fs.doc(haushaltRef(), 'members', id), { name, farbe });
+
 export async function geraetEntfernen(uid) {
   if (uid === zustand.uid) return entkoppeln();
   return fb.fs.deleteDoc(geraetRef(uid));
@@ -273,26 +295,54 @@ export const aufwandSetzen = (id, aufwand) => fb.fs.updateDoc(aufgabeRef(id), { 
 
 export const aufgabeLoeschen = (id) => fb.fs.deleteDoc(aufgabeRef(id));
 
-// Neuer Status einer Karte. Wer „Erledigt“ setzt, schreibt im selben Batch einen Verlaufseintrag.
-export function statusSetzen(aufgabe, status, mitgliedId) {
+// Alle, die an einer Karte arbeiten: die Hauptperson (uebernommenVon) zuerst, dann die Helfer.
+export const beteiligte = (aufgabe) => (aufgabe.uebernommenVon
+  ? [aufgabe.uebernommenVon, ...(aufgabe.helfer || []).filter((id) => id !== aufgabe.uebernommenVon)]
+  : []);
+
+// Neuer Status einer Karte mit allen Beteiligten (die erste ID ist die Hauptperson, der Rest
+// sind Helfer). „Offen“ entfernt alle. Wer „Erledigt“ setzt, schreibt im selben Batch einen
+// Verlaufseintrag – mit den Helfern, damit sie in der Statistik mitzählen.
+export function statusSetzen(aufgabe, status, ids = []) {
   const { db, fs } = fb;
   const woche = aktuelleWoche().schluessel;
+  const [haupt = null, ...helfer] = status === 'offen' ? [] : [...new Set(ids)];
   const batch = fs.writeBatch(db);
-  batch.update(aufgabeRef(aufgabe.id), {
-    status, uebernommenVon: status === 'offen' ? null : mitgliedId, statusWoche: woche,
-  });
+  batch.update(aufgabeRef(aufgabe.id), { status, uebernommenVon: haupt, helfer, statusWoche: woche });
   if (status === 'erledigt') {
     batch.set(fs.doc(fs.collection(haushaltRef(), 'log')), {
-      aufgabe: aufgabe.id, titel: aufgabe.titel, erledigtVon: mitgliedId, zeitpunkt: fs.serverTimestamp(), kw: woche,
+      aufgabe: aufgabe.id, titel: aufgabe.titel, erledigtVon: haupt, helfer, zeitpunkt: fs.serverTimestamp(), kw: woche,
       aufwand: istGross(aufgabe) ? 'gross' : 'klein',
     });
   }
   return batch.commit();
 }
 
-export const uebernehmen = (aufgabe, mitgliedId) => statusSetzen(aufgabe, 'uebernommen', mitgliedId);
-export const zurueckgeben = (aufgabe) => statusSetzen(aufgabe, 'offen', null);
-export const erledigen = (aufgabe, mitgliedId) => statusSetzen(aufgabe, 'erledigt', mitgliedId);
+export const uebernehmen = (aufgabe, mitgliedId) => statusSetzen(aufgabe, 'uebernommen', [mitgliedId]);
+
+// Erledigt behält alle Beteiligten; eine offene Karte erledigt die Person allein.
+export const erledigen = (aufgabe, mitgliedId) =>
+  statusSetzen(aufgabe, 'erledigt', aufgabe.uebernommenVon ? beteiligte(aufgabe) : [mitgliedId]);
+
+// „Zurück“: Nur diese Person steigt aus. Bleiben andere Personen dabei, behalten sie die
+// Karte (die erste wird Hauptperson); sonst wird sie wieder offen.
+export function zurueckgeben(aufgabe, mitgliedId) {
+  const rest = beteiligte(aufgabe).filter((id) => id !== mitgliedId);
+  if (!rest.some((id) => !istRoboter(mitglied(id)))) return statusSetzen(aufgabe, 'offen');
+  return beteiligteSetzen(aufgabe, rest);
+}
+
+// Wer macht mit? Setzt die Beteiligten einer übernommenen Karte. Hauptperson bleibt, wer es
+// schon war; sonst die erste Person der Auswahl. Ein Roboter ist nur dann Hauptperson, wenn keine
+// Person mitmacht. Leere Auswahl → die Karte ist wieder offen.
+export function beteiligteSetzen(aufgabe, ids) {
+  const auswahl = [...new Set(ids)];
+  if (!auswahl.length) return statusSetzen(aufgabe, 'offen');
+  const menschen = auswahl.filter((id) => !istRoboter(mitglied(id)));
+  const kandidaten = menschen.length ? menschen : auswahl;
+  const haupt = kandidaten.includes(aufgabe.uebernommenVon) ? aufgabe.uebernommenVon : kandidaten[0];
+  return statusSetzen(aufgabe, 'uebernommen', [haupt, ...auswahl.filter((id) => id !== haupt)]);
+}
 
 // Wochenwechsel physisch nachziehen (die Anzeige rechnet ohnehin schon richtig): veraltete
 // Wochenkarten zurück auf „Offen“, erledigte einmalige Aufgaben aus Vorwochen löschen.
@@ -313,7 +363,7 @@ function wochenwechselSchreiben() {
     fs.runTransaction(db, async (t) => {
       const snap = await t.get(aufgabeRef(a.id));
       if (!snap.exists() || !veraltet(snap.data())) return;
-      if (zuruecksetzen) t.update(snap.ref, { status: 'offen', uebernommenVon: null, statusWoche: null });
+      if (zuruecksetzen) t.update(snap.ref, { status: 'offen', uebernommenVon: null, helfer: [], statusWoche: null });
       else t.delete(snap.ref);
     }).catch((fehler) => console.warn('Wochenwechsel nicht geschrieben:', fehler));
   });

@@ -61,6 +61,8 @@ js/store.js             Datenzugriff: Haushalt, Mitglieder, Geräte, Aufgaben, V
 js/woche.js             Putzwoche, Kalenderwoche, effektiver Status
 js/ui.js                DOM-Helfer (el, fuelle), Avatar, Aufwand-Marke/-Umschalter, Formatierung
 js/bildausschnitt.js    Dialog zum Zuschneiden des Profilbilds (verschieben, zoomen)
+js/beteiligte.js        Dialog „Wer macht mit?“ (Helfer, „Alle“, Roboter)
+js/mitglied-dialog.js   Dialog für den Admin: Mitglied anlegen (Person/Roboter), Name und Farbe ändern
 js/vendor/uqr.js        QR-Code-Erzeugung (uqr 0.1.3, MIT, unveränderte Kopie)
 js/ansichten/*.js       Ansichten: meine, board, einstellungen, start, beitreten, status
 icons/                  App-Icons, erzeugt aus putzteufel-icon-quelle.webp mit tools/make_icons.py
@@ -89,8 +91,10 @@ CLAUDE.md               Arbeitsregeln für Claude-Sitzungen
      mit `households/{id}/geheim/beitritt` – für das Gerät selbst ist dieses Dokument nicht lesbar.
   2. „**Ich bin …**“ (`rolle: 'person'`, `mitglied`) oder „**Anzeige**“ (`rolle: 'anzeige'`). Dabei wird der Code aus
      dem Gerätedokument entfernt. Aus „anzeige“ kann ein Gerät nicht selbst „person“ werden.
-- **Rollen:** `person` liest und schreibt alles; `anzeige` (Fernseher, gemeinsamer Laptop) liest und darf Karten
-  verschieben (nur `status`, `uebernommenVon`, `statusWoche`) sowie Verlaufseinträge anlegen; `neu` liest nur.
+- **Rollen:** `person` liest und schreibt alles außer Mitgliedern; `anzeige` (Fernseher, gemeinsamer Laptop) liest und
+  darf Karten verschieben (nur `status`, `uebernommenVon`, `helfer`, `statusWoche`) sowie Verlaufseinträge anlegen;
+  `neu` liest nur. **Admin** ist das Mitglied `christoph` (`adminMitglied()` in den Regeln, `ADMIN_MITGLIED` in
+  `js/config.js`): Nur seine Geräte legen Mitglieder an und ändern Name und Farbe.
   Personen und Anzeigen dürfen den Beitrittscode lesen (QR-Code in den Einstellungen bzw. Join-Knopf am Board),
   ändern dürfen ihn nur Personen. Den Code fragt ein Gerät erst ab, wenn seine Rolle beim Server bestätigt ist.
 - **Geräte:** Liste in den Einstellungen; Personen-Geräte können jedes Gerät entfernen, jedes Gerät kann sich
@@ -107,9 +111,11 @@ einrichtung/abgeschlossen                           von jedem angemeldeten Gerä
 households/zuhause                                  der einzige Haushalt („Zuhause“), feste ID, kein Name
   wochenwechsel { wochentag: 0, stunde: 20, minute: 0 } (fest), erstelltAm, erstelltVon (uid)
 
-households/{haushaltId}/members/{mitgliedId}        Person, ID z. B. "christoph"
+households/{haushaltId}/members/{mitgliedId}        Mitglied, ID z. B. "christoph" (neue: automatische ID)
   name, farbe ("#rrggbb"), reihenfolge, einstellungen { … },
+  art ("person" | "roboter"; fehlt = "person"; nur beim Anlegen, ab v0.8.0),
   bild (optional: "data:image/jpeg;base64,…", 128×128, ≤ 100 000 Zeichen; nur die Person selbst darf es setzen)
+  Anlegen sowie Name/Farbe ändern: nur der Admin. Löschen: niemand.
 
 households/{haushaltId}/devices/{uid}               Gerät
   rolle ("person" | "anzeige" | "neu"), mitglied (mitgliedId | null), name (z. B. "Android-Gerät"),
@@ -118,12 +124,14 @@ households/{haushaltId}/devices/{uid}               Gerät
 households/{haushaltId}/tasks/{aufgabeId}           Aufgabe = Karte (Titel, Person, Aufwand)
   titel, typ ("woche" | "einmalig"), aufwand ("klein" | "gross"; fehlt bei älteren Aufgaben = "klein"),
   status ("offen" | "uebernommen" | "erledigt"),
-  uebernommenVon (mitgliedId; null genau dann, wenn "offen"),
+  uebernommenVon (mitgliedId der Hauptperson; null genau dann, wenn "offen"),
+  helfer ([mitgliedId, …] weitere Beteiligte; bei "offen" leer; fehlt bei älteren Aufgaben; ab v0.8.0),
   statusWoche ("2026-W43" – Putzwoche, in der der Status gesetzt wurde, oder null), erstelltAm
 
 households/{haushaltId}/log/{eintragId}             Verlauf – nur anhängen
-  aufgabe (aufgabeId), titel, erledigtVon (mitgliedId), zeitpunkt, kw ("2026-W43"),
-  aufwand ("klein" | "gross"; ab v0.6.0, ältere Einträge ohne)
+  aufgabe (aufgabeId), titel, erledigtVon (mitgliedId der Hauptperson), zeitpunkt, kw ("2026-W43"),
+  aufwand ("klein" | "gross"; ab v0.6.0, ältere Einträge ohne),
+  helfer ([mitgliedId, …]; ab v0.8.0, ältere Einträge ohne) – zählen in der Statistik voll mit
 
 households/{haushaltId}/geheim/beitritt             für Außenstehende nicht lesbar
   code (8 Zeichen)
@@ -137,19 +145,24 @@ households/{haushaltId}/geheim/beitritt             für Außenstehende nicht le
   verkleinert auf **128×128** und speichert es als JPEG-Data-URL im eigenen Member-Dokument (kein Firebase Storage).
 - Aufwand (v0.6.0): Aufgaben sind klein oder groß; sichtbar ist nur „groß“ als dezente Marke. Der Aufwand steht
   auch im Verlaufseintrag beim Erledigen.
+- Helfer und „Alle“ (v0.8.0): „Wer macht mit?“ setzt die Beteiligten einer übernommenen Karte; „Alle“ wählt alle
+  Personen (ohne Roboter). Hauptperson bleibt, wer es war; sonst die erste Person der Auswahl; ein Roboter nur, wenn
+  keine Person beteiligt ist. Leere Auswahl → Karte wieder offen. „Zurück“ nimmt nur die eigene Person heraus.
+- Roboter (v0.8.0): Mitglied mit `art: "roboter"`, ohne Gerät; 🤖 statt Initiale; Karten mit einem Roboter als
+  Hauptperson stehen am Handy bei allen unter „Roboter“.
 
 ## Wochenkarten und Wochenwechsel
 
 - **Jede Wochenaufgabe ist genau eine dauerhafte Karte** – keine Karte pro Woche, keine Vorlagen-Sammlung.
 - Der **Wochenwechsel** ist fest **Sonntag 20:00** (`households/{id}.wochenwechsel`; in der App weder einstellbar
   noch in den Einstellungen angezeigt).
-- Zum Wechsel springt jede Wochenkarte wieder auf **„Offen“** und verliert die Person.
+- Zum Wechsel springt jede Wochenkarte wieder auf **„Offen“** und verliert Person und Helfer.
 - **Effektiver Status – berechnet die Anzeige selbst** (`js/woche.js`, `effektiv()`):
   - Wochenaufgabe mit `statusWoche` ≠ aktuelle Putzwoche → gilt als „Offen“ ohne Person.
   - So springt der Fernseher **pünktlich** um, ohne neu zu laden und ohne dass jemand schreibt.
     Das Board rechnet dafür alle 30 Sekunden neu.
 - **Physisches Zurücksetzen:** Das nächste Gerät, das die App lädt (Person oder Anzeige), setzt veraltete
-  Wochenkarten je Karte per **Transaktion** auf „Offen“ (`uebernommenVon` und `statusWoche` → null). Erledigte
+  Wochenkarten je Karte per **Transaktion** auf „Offen“ (`uebernommenVon` und `statusWoche` → null, `helfer` → []). Erledigte
   einmalige Aufgaben aus Vorwochen löscht das nächste Personen-Gerät (der Verlauf behält sie).
 - Jeder Wechsel nach **„Erledigt“** (Knopf am Handy oder Ziehen am Board) schreibt im selben Batch einen
   **`log`-Eintrag**.
@@ -162,10 +175,10 @@ households/{haushaltId}/geheim/beitritt             für Außenstehende nicht le
 
 | Route | Für | Inhalt |
 | --- | --- | --- |
-| `#/board` | Fernseher (nur anschauen), Laptop/Browser (Maus) | Dunkel, große Schrift, Spalten **Offen / Übernommen / Erledigt**. Karte = **Titel + Avatar** der Person (Profilbild oder Initiale im Farbkreis), **Streifen links in der Typ-Farbe** (Wochenaufgabe graublau, einmalig gelb; Legende unten). Kopfzeile mit **KW**, Datum, Zeitpunkt des Wechsels, **Fortschritt** (Text zählt Aufgaben, Balken nach Aufwand: groß zählt doppelt) und Knopf **„Join“** (QR-Code mit dem Einladungslink zum Scannen mit dem Handy); unten Legende der Personen. **Drag & Drop mit der Maus** (Pointer Events; Touch nach 250 ms Halten geht nebenbei): Gerät mit Person → diese Person übernimmt/erledigt; Gerät ohne Person (gemeinsamer Laptop) → Auswahl der Avatare, wenn die Karte noch niemandem gehört; Übernommen ↔ Erledigt behält die Person; nach Offen wird die Person entfernt. Skaliert mit der Bildschirmgröße (1920×1080 → 20 px Grundschrift). Jede Spalte ist ein Raster mit so vielen Zeilen, wie passen (10 bei 1080p); darüber hinaus entsteht von selbst eine weitere, gleich breite Kartenspalte – ca. 20 Karten in einer Spalte bleiben so vollständig sichtbar. Wake-Lock, wo unterstützt |
-| `#/` | Handy | **„Meine Aufgaben“**: Gruß mit Avatar (antippen = Profilbild wählen), **„Bei mir“** (✓ Erledigt / Zurück) und **„Offen“** (Übernehmen) als schlichte Listen, Zeilen mit Streifen in der Typ-Farbe. **Plus-Knopf** für eine einmalige Aufgabe (nur Titel) |
-| `#/statistik` | Handy | Je Person „Diese Woche“ und „Insgesamt“: Anzahl erledigt (davon groß) und Balken nach Aufwandspunkten (groß = 2, klein = 1), aus dem Verlauf |
-| `#/einstellungen` | Handy | **Wochenaufgaben** (✎ umbenennen, ✕ löschen, Hinzufügen), **Handy einladen** (QR-Code, Einladungscode, ein Knopf „Link teilen“ bzw. „Link kopieren“, Code erneuern), **Mitglieder**, **Geräte** (entfernen/entkoppeln), Versionsangabe |
+| `#/board` | Fernseher (nur anschauen), Laptop/Browser (Maus) | Dunkel, große Schrift, Spalten **Offen / Übernommen / Erledigt**. Karte = **Titel + Avatar** der Person (Profilbild oder Initiale im Farbkreis, Roboter 🤖; Helfer kleiner daneben), **Streifen links in der Typ-Farbe** (Wochenaufgabe graublau, einmalig gelb; Legende unten). Kopfzeile mit **KW**, Datum, Zeitpunkt des Wechsels, **Fortschritt** (Text zählt Aufgaben, Balken nach Aufwand: groß zählt doppelt) und Knopf **„Join“** (QR-Code mit dem Einladungslink zum Scannen mit dem Handy); unten Legende der Personen. **Drag & Drop mit der Maus** (Pointer Events; Touch nach 250 ms Halten geht nebenbei): Gerät mit Person → diese Person übernimmt/erledigt; Gerät ohne Person (gemeinsamer Laptop) → Auswahl der Avatare oder „Alle“, wenn die Karte noch niemandem gehört; Übernommen ↔ Erledigt behält alle Beteiligten; nach Offen werden sie entfernt. **Klick auf eine übernommene Karte** → „Wer macht mit?“. Skaliert mit der Bildschirmgröße (1920×1080 → 20 px Grundschrift). Jede Spalte ist ein Raster mit so vielen Zeilen, wie passen (10 bei 1080p); darüber hinaus entsteht von selbst eine weitere, gleich breite Kartenspalte – ca. 20 Karten in einer Spalte bleiben so vollständig sichtbar. Wake-Lock, wo unterstützt |
+| `#/` | Handy | **„Meine Aufgaben“**: Gruß mit Avatar (antippen = Profilbild wählen), **„Bei mir“** (auch als Helfer; ✓ Erledigt / Zurück / 👥 „Wer macht mit?“), **„Roboter“** (nur wenn ein Roboter etwas übernommen hat; ✓ Erledigt / 👥) und **„Offen“** (Übernehmen) als schlichte Listen, Zeilen mit Streifen in der Typ-Farbe. **Plus-Knopf** für eine einmalige Aufgabe (nur Titel) |
+| `#/statistik` | Handy | Je Mitglied (auch Roboter) „Diese Woche“ und „Insgesamt“: Anzahl erledigt (davon groß) und Balken nach Aufwandspunkten (groß = 2, klein = 1), aus dem Verlauf; Helfer zählen voll mit |
+| `#/einstellungen` | Handy | **Wochenaufgaben** (✎ umbenennen, ✕ löschen, Hinzufügen), **Handy einladen** (QR-Code, Einladungscode, ein Knopf „Link teilen“ bzw. „Link kopieren“, Code erneuern), **Mitglieder** (Admin: antippen = Name/Farbe ändern, „Neu“ = Person oder Roboter anlegen), **Geräte** (entfernen/entkoppeln), Versionsangabe |
 | `#/start` | neue Geräte | Solange Zuhause nicht eingerichtet ist: „Zuhause einrichten“ mit „Wer bist du?“. Danach nur „Ich wurde eingeladen“ mit Feld für den Einladungscode |
 | `#/beitreten` | neue Geräte | Koppelt per Einladung und fragt „Wer bist du?“ bzw. „Anzeige“ |
 
@@ -180,7 +193,7 @@ Board ausgeblendet (der Schriftzug „Putzteufel“ führt zurück).
 | 1 – Gerüst | Statische PWA, Router mit drei Ansichten, Manifest, Service Worker, Icons, Platzhalter-Daten, GitHub Pages | **erledigt** |
 | 2 – Daten & Kopplung | Firebase SDK einbinden, anonyme Anmeldung, Haushalt anlegen, Einladung per Link/QR/Code, „Ich bin …“, Fernseher als Anzeige, Geräteliste, Code erneuern, Firestore-Regeln, ein einziger Haushalt | **erledigt** |
 | 3 – Aufgabenlogik | Aufgaben in Firestore (nur Titel), Übernehmen/Zurückgeben/Erledigt in Echtzeit, Wochenreset per Transaktion, `log`-Einträge, einmalige Aufgaben, **interaktives Board mit Drag & Drop**, Wochenaufgaben in den Einstellungen verwalten, Demo- und Test-Code entfernt, Regeln im Emulator geprüft (49 Prüfungen) | **umgesetzt** (v0.3.0) |
-| 4 – Ansichten | Nur noch, was Christoph ausdrücklich verlangt (Grundsatz: minimal) – z. B. Mitglieder bearbeiten, falls gewünscht | offen |
+| 4 – Ansichten | Nur noch, was Christoph ausdrücklich verlangt (Grundsatz: minimal). Bisher: Aufwand, Bildausschnitt, Statistik (v0.6–0.7); Helfer, „Alle“, Putzroboter, Admin für Mitglieder (v0.8.0, 88 Regelprüfungen) | laufend |
 | 5 – Inbetriebnahme | Echte Aufgaben und Mitglieder anlegen, alle Handys und den Fernseher koppeln, Alltagstest | geplant |
 
 ## Später (bewusst nicht jetzt)

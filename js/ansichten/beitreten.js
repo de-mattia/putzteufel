@@ -1,7 +1,7 @@
 // #/beitreten?c=<code> – Gerät per Einladung koppeln.
 // Schritt 1 (automatisch): Gerät mit Code anlegen. Schritt 2: „Ich bin …“ oder „Anzeige“.
 
-import { holeZustand, abonniere, beitreten as geraetKoppeln, rolleWaehlen, leseEinladung } from '../store.js';
+import { holeZustand, abonniere, beitreten as geraetKoppeln, rolleWaehlen, leseEinladung, personen } from '../store.js';
 import { el, fuelle, avatar } from '../ui.js';
 
 export function beitreten(ziel, parameter) {
@@ -60,7 +60,7 @@ export function beitreten(ziel, parameter) {
           { class: 'einstellung' },
           el('h2', {}, 'Wer bist du?'),
           el('p', { class: 'einstellung-text' }, 'Dieses Gerät gehört danach zu dieser Person.'),
-          el('div', { class: 'personen-wahl' }, z.mitglieder.map((m) => el(
+          el('div', { class: 'personen-wahl' }, personen().map((m) => el(
             'button',
             { type: 'button', class: 'person-knopf', disabled: arbeitet, onclick: () => waehlen('person', m.id) },
             avatar(m), el('span', {}, m.name),

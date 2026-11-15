@@ -6,7 +6,8 @@ rules_version = '2';
 // households/{hid}/devices/{uid} existiert für die anonyme Anmeldung des Geräts.
 // Rollen eines Geräts: 'person' (darf schreiben), 'anzeige' (Fernseher: darf Karten auf
 // dem Board verschieben und Verlaufseinträge anlegen, sonst nur lesen) und 'neu' (gerade
-// beigetreten, wählt noch „Ich bin …“; nur lesen).
+// beigetreten, wählt noch „Ich bin …“; nur lesen). Mitglieder anlegen und bearbeiten darf
+// nur der Admin (Christoph). Roboter sind Mitglieder ohne eigenes Gerät.
 //
 // Einspielen: npx firebase-tools@15.34.0 deploy --only firestore:rules
 // Prüfen (Emulator): siehe tools/regeln-pruefen.mjs
@@ -50,6 +51,16 @@ service cloud.firestore {
 
     function istAnzeige(hid) {
       return gekoppelt(hid) && rolle(hid) == 'anzeige';
+    }
+
+    // Der Admin legt Mitglieder an und ändert Name und Farbe. Muss zu ADMIN_MITGLIED in
+    // js/config.js passen.
+    function adminMitglied() {
+      return 'christoph';
+    }
+
+    function istAdmin(hid) {
+      return istPerson(hid) && get(eigenesGeraetPfad(hid)).data.mitglied == adminMitglied();
     }
 
     // Gerät hat den Haushalt angelegt (nach dem Batch ist es als Gründer eingetragen).
@@ -97,12 +108,19 @@ service cloud.firestore {
       return !('aufwand' in neu()) || neu().aufwand in ['klein', 'gross'];
     }
 
+    // Helfer: weitere Mitglieder, die an einer Karte mitarbeiten (freiwillig; ältere Karten und
+    // Verlaufseinträge haben das Feld nicht).
+    function gueltigeHelfer() {
+      return !('helfer' in neu()) || (neu().helfer is list && neu().helfer.size() <= 20);
+    }
+
     function gueltigeAufgabe() {
-      return nurFelder(['titel', 'typ', 'aufwand', 'status', 'uebernommenVon', 'statusWoche', 'erstelltAm'])
+      return nurFelder(['titel', 'typ', 'aufwand', 'status', 'uebernommenVon', 'helfer', 'statusWoche', 'erstelltAm'])
         && gueltigerName(neu().titel, 80)
         && gueltigerAufwand()
+        && gueltigeHelfer()
         && neu().typ in ['woche', 'einmalig']
-        && ((neu().status == 'offen' && neu().uebernommenVon == null)
+        && ((neu().status == 'offen' && neu().uebernommenVon == null && neu().get('helfer', []).size() == 0)
           || (neu().status in ['uebernommen', 'erledigt'] && neu().uebernommenVon is string))
         && (neu().statusWoche == null || neu().statusWoche is string);
     }
@@ -114,11 +132,19 @@ service cloud.firestore {
           && neu().bild.matches('^data:image/jpeg;base64,[A-Za-z0-9+/=]+$'));
     }
 
+    // art: 'person' (Standard, auch wenn das Feld fehlt) oder 'roboter' (ohne eigenes Gerät)
     function gueltigesMitglied() {
-      return nurFelder(['name', 'farbe', 'reihenfolge', 'einstellungen', 'bild'])
+      return nurFelder(['name', 'farbe', 'reihenfolge', 'art', 'einstellungen', 'bild'])
         && gueltigerName(neu().name, 30)
         && neu().farbe is string && neu().farbe.matches('^#[0-9a-fA-F]{6}$')
+        && neu().reihenfolge is number
+        && neu().get('art', 'person') in ['person', 'roboter']
         && gueltigesBild();
+    }
+
+    // Ein Gerät kann nur zu einer Person gehören, nicht zu einem Roboter.
+    function istPersonMitglied(hid, mid) {
+      return exists(mitgliedPfad(hid, mid)) && get(mitgliedPfad(hid, mid)).data.get('art', 'person') == 'person';
     }
 
     // Jedes angemeldete Gerät darf lesen, ob Zuhause schon eingerichtet ist (Startseite).
@@ -163,12 +189,13 @@ service cloud.firestore {
 
       match /members/{mid} {
         allow read: if gekoppelt(hid);
-        allow create: if (istGruender(hid) || istPerson(hid)) && gueltigesMitglied();
-        // Jede Person ändert nur ihr eigenes Profilbild – sonst nichts.
+        // Beim Einrichten (Gründungs-Batch) und danach nur durch den Admin.
+        allow create: if (gruendet(hid) || istAdmin(hid)) && gueltigesMitglied();
+        // Jede Person ändert ihr eigenes Profilbild; der Admin Name und Farbe jedes Mitglieds.
         allow update: if istPerson(hid)
-          && get(eigenesGeraetPfad(hid)).data.mitglied == mid
-          && geaendert().hasOnly(['bild'])
-          && gueltigesMitglied();
+          && gueltigesMitglied()
+          && ((get(eigenesGeraetPfad(hid)).data.mitglied == mid && geaendert().hasOnly(['bild']))
+            || (istAdmin(hid) && geaendert().hasOnly(['name', 'farbe'])));
         allow delete: if false;
       }
 
@@ -203,20 +230,20 @@ service cloud.firestore {
           && (resource.data.rolle == 'neu'
             || (resource.data.rolle == 'person' && neu().rolle == 'person'))
           && ((neu().rolle == 'anzeige' && neu().mitglied == null)
-            || (neu().rolle == 'person' && exists(mitgliedPfad(hid, neu().mitglied))));
+            || (neu().rolle == 'person' && istPersonMitglied(hid, neu().mitglied)));
 
         // Entfernen: das Gerät selbst (entkoppeln) oder ein Personen-Gerät des Haushalts.
         allow delete: if angemeldet() && (uid == request.auth.uid || istPerson(hid));
       }
 
       // Aufgaben: Personen verwalten sie (anlegen, umbenennen, löschen); die Anzeige darf
-      // nur Status und Person ändern (Karten auf dem Board verschieben).
+      // nur Status, Person und Helfer ändern (Karten auf dem Board verschieben).
       match /tasks/{tid} {
         allow read: if gekoppelt(hid);
         allow create: if istPerson(hid) && gueltigeAufgabe() && neu().erstelltAm == request.time;
         allow update: if gueltigeAufgabe() && neu().erstelltAm == resource.data.erstelltAm && (
           istPerson(hid)
-          || (istAnzeige(hid) && geaendert().hasOnly(['status', 'uebernommenVon', 'statusWoche']))
+          || (istAnzeige(hid) && geaendert().hasOnly(['status', 'uebernommenVon', 'helfer', 'statusWoche']))
         );
         allow delete: if istPerson(hid);
       }
@@ -225,8 +252,9 @@ service cloud.firestore {
       match /log/{eid} {
         allow read: if gekoppelt(hid);
         allow create: if (istPerson(hid) || istAnzeige(hid))
-          && nurFelder(['aufgabe', 'titel', 'erledigtVon', 'zeitpunkt', 'kw', 'aufwand'])
+          && nurFelder(['aufgabe', 'titel', 'erledigtVon', 'helfer', 'zeitpunkt', 'kw', 'aufwand'])
           && gueltigerAufwand()
+          && gueltigeHelfer()
           && neu().aufgabe is string
           && gueltigerName(neu().titel, 80)
           && neu().erledigtVon is string

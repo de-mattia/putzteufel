@@ -1,10 +1,15 @@
 // #/board – Board für Fernseher und Browser: dunkel, große Schrift, drei Spalten.
 // Karten lassen sich per Drag & Drop in eine andere Spalte schieben (Maus sofort,
-// Touch nach kurzem Gedrückthalten). Die Ansicht aktualisiert sich selbst.
+// Touch nach kurzem Gedrückthalten). Ein Klick auf eine übernommene Karte fragt
+// „Wer macht mit?“. Die Ansicht aktualisiert sich selbst.
 
-import { holeZustand, abonniere, aktuelleWoche, mitglied, ichBin, statusSetzen, einladungsLink, aufwandGewicht } from '../store.js';
+import {
+  holeZustand, abonniere, aktuelleWoche, mitglied, ichBin, personen, beteiligte, beteiligteSetzen,
+  statusSetzen, einladungsLink, aufwandGewicht,
+} from '../store.js';
 import { karten } from '../woche.js';
-import { el, fuelle, avatar, grossMarke, datumLang, wechselText, qrCode, STATUS_NAMEN } from '../ui.js';
+import { el, fuelle, avatar, avatarGruppe, grossMarke, datumLang, wechselText, qrCode, STATUS_NAMEN } from '../ui.js';
+import { beteiligteDialog } from '../beteiligte.js';
 
 const SPALTEN = ['offen', 'uebernommen', 'erledigt'];
 const ZIEH_SCHWELLE = 6; // px, ab hier wird aus einem Klick ein Ziehen
@@ -14,7 +19,8 @@ export function board(ziel) {
   const wurzel = el('div', { class: 'board' });
   const auswahl = personenAuswahl();
   const join = joinDialog();
-  ziel.append(wurzel, auswahl.dialog, join.dialog);
+  const mitmachen = beteiligteDialog({ board: true });
+  ziel.append(wurzel, auswahl.dialog, join.dialog, mitmachen.dialog);
 
   let alle = [];
   let nachholen = false;
@@ -39,19 +45,29 @@ export function board(ziel) {
     );
   };
 
-  // Wer bekommt die Karte? „Übernommen“ ↔ „Erledigt“ behält die Person, sonst die Person
-  // dieses Geräts; ein Gerät ohne Person (Fernseher) fragt nach.
+  const fehlgeschlagen = (fehler) => {
+    console.error(fehler);
+    alert('Das hat nicht geklappt. Bitte erneut versuchen.');
+  };
+
+  // Wer bekommt die Karte? „Übernommen“ ↔ „Erledigt“ behält alle Beteiligten, sonst die Person
+  // dieses Geräts; ein Gerät ohne Person (gemeinsamer Laptop) fragt nach.
   async function ablegen(k, zielStatus) {
     if (zielStatus === k.status) return;
-    let person = null;
+    let ids = [];
     if (zielStatus !== 'offen') {
-      person = k.uebernommenVon || (ichBin() && ichBin().id) || await auswahl.frage(k, zielStatus);
-      if (!person) return;
+      ids = beteiligte(k);
+      if (!ids.length) ids = ichBin() ? [ichBin().id] : await auswahl.frage(k, zielStatus);
+      if (!ids || !ids.length) return;
     }
-    statusSetzen(k, zielStatus, person).catch((fehler) => {
-      console.error(fehler);
-      alert('Das hat nicht geklappt. Bitte erneut versuchen.');
-    });
+    statusSetzen(k, zielStatus, ids).catch(fehlgeschlagen);
+  }
+
+  // Klick (ohne Ziehen) auf eine übernommene Karte: Helfer hinzufügen oder entfernen.
+  async function antippen(k) {
+    if (k.status !== 'uebernommen') return;
+    const ids = await mitmachen.frage(k);
+    if (ids) beteiligteSetzen(k, ids).catch(fehlgeschlagen);
   }
 
   // ---------- Drag & Drop mit Pointer Events ----------
@@ -92,6 +108,8 @@ export function board(ziel) {
       wurzel.querySelectorAll('.spalte.ziel').forEach((s) => s.classList.remove('ziel'));
       const spalteEl = x === undefined ? null : spalteUnter(x, y);
       if (spalteEl) ablegen(fertig.aufgabe, spalteEl.dataset.status);
+    } else if (x !== undefined) {
+      antippen(fertig.aufgabe);
     }
     if (nachholen) {
       nachholen = false;
@@ -230,7 +248,7 @@ function karte(k) {
   return el(
     'article',
     { class: `karte karte-${k.status} typ-${k.typ}`, 'data-id': k.id },
-    avatar(mitglied(k.uebernommenVon)),
+    k.uebernommenVon ? avatarGruppe(beteiligte(k).map(mitglied)) : avatar(null),
     el('div', { class: 'karte-titel' }, k.titel),
     k.aufwand === 'gross' && grossMarke(),
   );
@@ -251,7 +269,8 @@ function fuss(zustand) {
   );
 }
 
-// Auswahl der Person für Geräte ohne eigene Person (Fernseher).
+// Auswahl der Person für Geräte ohne eigene Person (gemeinsamer Laptop): ein Mitglied (auch ein
+// Roboter) oder „Alle“ (alle Personen). Liefert die Liste der Beteiligten oder null.
 function personenAuswahl() {
   const titel = el('h2');
   const knoepfe = el('div', { class: 'personen-wahl' });
@@ -266,15 +285,22 @@ function personenAuswahl() {
 
   function frage(k, zielStatus) {
     titel.textContent = zielStatus === 'erledigt' ? `Wer hat „${k.titel}“ erledigt?` : `Wer übernimmt „${k.titel}“?`;
-    fuelle(knoepfe, holeZustand().mitglieder.map((m) => el(
-      'button',
-      { class: 'person-knopf', value: m.id },
-      avatar(m), el('span', {}, m.name),
-    )));
+    fuelle(knoepfe,
+      el('button', { class: 'person-knopf', value: 'alle' },
+        el('span', { class: 'avatar avatar-alle', 'aria-hidden': 'true' }, '👪'), el('span', {}, 'Alle')),
+      holeZustand().mitglieder.map((m) => el(
+        'button',
+        { class: 'person-knopf', value: m.id },
+        avatar(m), el('span', {}, m.name),
+      )));
     dialog.returnValue = '';
     dialog.showModal();
     return new Promise((fertig) => {
-      dialog.addEventListener('close', () => fertig(dialog.returnValue || null), { once: true });
+      dialog.addEventListener('close', () => {
+        const wert = dialog.returnValue;
+        if (!wert) fertig(null);
+        else fertig(wert === 'alle' ? personen().map((m) => m.id) : [wert]);
+      }, { once: true });
     });
   }
 
