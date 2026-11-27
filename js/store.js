@@ -1,21 +1,13 @@
-// Datenhaltung der App: Zuhause, Mitglieder, Geräte, Beitrittscode und Aufgaben kommen
+// Datenhaltung der App: Haushalt, Mitglieder, Geräte, Beitrittscode und Aufgaben kommen
 // live aus Firestore. Die Ansichten nutzen nur die exportierten Funktionen.
-// Es gibt genau einen Haushalt mit der festen ID „zuhause“.
+// Es gibt eine feste Liste getrennter Haushalte (HAUSHALTE in config.js); ein Gerät gehört zu
+// genau einem davon und sieht nur dessen Daten.
 
 import { firebase } from './firebase.js';
 import { putzwoche, STANDARD_WECHSEL } from './woche.js';
-import { ADMIN_MITGLIED } from './config.js';
+import { HAUSHALTE } from './config.js';
 
-// Die Mitglieder von Zuhause (werden beim Einrichten angelegt).
-export const STANDARD_MITGLIEDER = [
-  { id: 'christoph', name: 'Christoph', farbe: '#3b82f6' },
-  { id: 'sandra', name: 'Sandra', farbe: '#a855f7' },
-  { id: 'moira', name: 'Moira', farbe: '#14b8a6' },
-  { id: 'paula', name: 'Paula', farbe: '#f59e0b' },
-  { id: 'laura', name: 'Laura', farbe: '#ec4899' },
-];
-
-const HAUSHALT = 'zuhause';
+let haushaltId = null; // Haushalt dieses Geräts, sobald es gekoppelt ist
 const ZEICHEN = '23456789abcdefghjkmnpqrstuvwxyz'; // ohne 0, 1, i, l, o
 const CODE_LAENGE = 8; // 31^8 ≈ 8,5 · 10^11 Möglichkeiten
 
@@ -29,7 +21,7 @@ let aufgeraeumtFuer = null; // Putzwoche, für die der Wochenwechsel schon gesch
 const zustand = {
   phase: 'laedt', // laedt | fehler | ungekoppelt | bereit
   meldung: null, // Hinweis für den Startbildschirm, z. B. „Gerät wurde entfernt“
-  eingerichtet: null, // Ist Zuhause schon angelegt? (nur für nicht gekoppelte Geräte)
+  eingerichtet: {}, // { zuhause: true, jamborek: false } – nur für nicht gekoppelte Geräte
   uid: null,
   haushalt: null,
   geraet: null, // dieses Gerät (households/{id}/devices/{uid})
@@ -65,9 +57,13 @@ export const istRoboter = (m) => Boolean(m) && m.art === 'roboter';
 // Alle Familienmitglieder ohne Roboter – das sind „Alle“.
 export const personen = () => zustand.mitglieder.filter((m) => !istRoboter(m));
 
-// Christoph darf Mitglieder anlegen und bearbeiten (die Regeln prüfen das ebenfalls).
+// Der Haushalt dieses Geräts mit Name und Admin (aus HAUSHALTE) – null, solange nicht gekoppelt.
+export const meinHaushalt = () => (haushaltId ? { id: haushaltId, ...HAUSHALTE[haushaltId] } : null);
+
+// Der Admin des Haushalts (Zuhause: Christoph, Jamborek: Kim) darf Mitglieder anlegen und
+// bearbeiten und die Tablet-PIN festlegen (die Regeln prüfen das ebenfalls).
 export const istAdmin = () => Boolean(zustand.geraet) && zustand.geraet.rolle === 'person'
-  && zustand.geraet.mitglied === ADMIN_MITGLIED;
+  && zustand.geraet.mitglied === HAUSHALTE[haushaltId].admin;
 
 // ---------- Start und Live-Daten ----------
 
@@ -82,34 +78,41 @@ export async function starte() {
   }
   zustand.uid = fb.uid;
 
-  // Gekoppelt? Das eigene Gerätedokument ist nur lesbar, wenn es existiert.
-  try {
-    if ((await fb.fs.getDoc(geraetRef())).exists()) {
-      beobachte();
-      return;
-    }
-  } catch (fehler) {
-    if (fehler.code !== 'permission-denied') {
+  // Gekoppelt – und mit welchem Haushalt? Das eigene Gerätedokument ist nur in dem Haushalt
+  // lesbar, zu dem das Gerät gehört (offline auch aus dem Cache).
+  const ids = Object.keys(HAUSHALTE);
+  const versuche = await Promise.allSettled(ids.map((hid) => fb.fs.getDoc(geraetRef(zustand.uid, hid))));
+  const treffer = versuche.findIndex((v) => v.status === 'fulfilled' && v.value.exists());
+  if (treffer >= 0) {
+    haushaltId = ids[treffer];
+    beobachte();
+    return;
+  }
+  const stoerung = versuche.find((v) => v.status === 'rejected' && v.reason.code !== 'permission-denied');
+  if (stoerung) {
+    console.error(stoerung.reason);
+    setze({ phase: 'fehler', meldung: 'Keine Verbindung zur Datenbank. Bitte Internet prüfen und neu laden.' });
+    return;
+  }
+  setze({ phase: 'ungekoppelt', eingerichtet: await eingerichteteHaushalte() });
+}
+
+// Welche Haushalte sind schon angelegt? Die Merkdokumente darf jedes angemeldete Gerät lesen.
+async function eingerichteteHaushalte() {
+  const ergebnis = {};
+  await Promise.all(Object.entries(HAUSHALTE).map(async ([hid, h]) => {
+    try {
+      ergebnis[hid] = (await fb.fs.getDoc(fb.fs.doc(fb.db, 'einrichtung', h.sperre))).exists();
+    } catch (fehler) {
       console.error(fehler);
-      setze({ phase: 'fehler', meldung: 'Keine Verbindung zur Datenbank. Bitte Internet prüfen und neu laden.' });
-      return;
+      ergebnis[hid] = true; // im Zweifel nur die Einladung anbieten
     }
-  }
-  setze({ phase: 'ungekoppelt', eingerichtet: await istEingerichtet() });
+  }));
+  return ergebnis;
 }
 
-// Ist Zuhause schon angelegt? Das Merkdokument darf jedes angemeldete Gerät lesen.
-async function istEingerichtet() {
-  try {
-    return (await fb.fs.getDoc(fb.fs.doc(fb.db, 'einrichtung', 'abgeschlossen'))).exists();
-  } catch (fehler) {
-    console.error(fehler);
-    return true; // im Zweifel nur die Einladung anbieten
-  }
-}
-
-const haushaltRef = () => fb.fs.doc(fb.db, 'households', HAUSHALT);
-const geraetRef = (uid = zustand.uid) => fb.fs.doc(haushaltRef(), 'devices', uid);
+const haushaltRef = (hid = haushaltId) => fb.fs.doc(fb.db, 'households', hid);
+const geraetRef = (uid = zustand.uid, hid = haushaltId) => fb.fs.doc(haushaltRef(hid), 'devices', uid);
 
 function beobachte() {
   stoppeBeobachtung();
@@ -177,38 +180,56 @@ function stoppeBeobachtung() {
 
 function entkoppelt(meldung) {
   stoppeBeobachtung();
+  haushaltId = null;
   setze({
-    phase: 'ungekoppelt', meldung, eingerichtet: true, haushalt: null, geraet: null,
+    phase: 'ungekoppelt', meldung, eingerichtet: {}, haushalt: null, geraet: null,
     mitglieder: [], geraete: [], code: null, aufgaben: [],
   });
 }
 
-// ---------- Zuhause einrichten, beitreten, Geräte ----------
+// ---------- Haushalt einrichten, beitreten, Geräte ----------
 
-// Legt Zuhause an (nur einmal möglich, dafür sorgen die Firestore-Regeln) und koppelt
-// dieses Gerät als die gewählte Person.
-export async function zuhauseEinrichten(mitgliedId) {
+// Legt einen der Haushalte an (je Haushalt nur einmal möglich, dafür sorgen die Firestore-Regeln)
+// und koppelt dieses Gerät als die gewählte Person.
+export async function haushaltEinrichten(hid, mitgliedId) {
   const { db, fs, uid } = fb;
-  const haushalt = haushaltRef();
+  const info = HAUSHALTE[hid];
+  const haushalt = haushaltRef(hid);
   const batch = fs.writeBatch(db);
   batch.set(haushalt, { wochenwechsel: { ...STANDARD_WECHSEL }, erstelltAm: fs.serverTimestamp(), erstelltVon: uid });
   batch.set(fs.doc(haushalt, 'geheim', 'beitritt'), { code: zufallsCode() });
-  STANDARD_MITGLIEDER.forEach((m, i) => {
+  info.mitglieder.forEach((m, i) => {
     batch.set(fs.doc(haushalt, 'members', m.id), { name: m.name, farbe: m.farbe, reihenfolge: i });
   });
   batch.set(fs.doc(haushalt, 'devices', uid), {
     rolle: 'person', mitglied: mitgliedId, name: geraeteName(), gekoppeltAm: fs.serverTimestamp(),
   });
-  batch.set(fs.doc(db, 'einrichtung', 'abgeschlossen'), { erstelltAm: fs.serverTimestamp() });
+  batch.set(fs.doc(db, 'einrichtung', info.sperre), { erstelltAm: fs.serverTimestamp() });
   await batch.commit();
+  haushaltId = hid;
   beobachte();
 }
 
 // Schritt 1 des Beitritts: Gerät mit Code anlegen (Rolle „neu“). Danach „Ich bin …“ wählen.
+// Der Code nennt den Haushalt nicht; die Regeln lassen den Beitritt nur dort zu, wo er stimmt.
+// Also der Reihe nach probieren – in einem fremden Haushalt wird der Versuch einfach abgelehnt.
 export async function beitreten(code) {
   const { fs } = fb;
-  await fs.setDoc(geraetRef(), { rolle: 'neu', mitglied: null, name: geraeteName(), gekoppeltAm: fs.serverTimestamp(), code });
-  beobachte();
+  let abgelehnt = null;
+  for (const hid of Object.keys(HAUSHALTE)) {
+    try {
+      await fs.setDoc(geraetRef(zustand.uid, hid), {
+        rolle: 'neu', mitglied: null, name: geraeteName(), gekoppeltAm: fs.serverTimestamp(), code,
+      });
+      haushaltId = hid;
+      beobachte();
+      return;
+    } catch (fehler) {
+      if (fehler.code !== 'permission-denied') throw fehler;
+      abgelehnt = fehler;
+    }
+  }
+  throw abgelehnt;
 }
 
 // Schritt 2: rolle 'person' mit Mitglied oder 'anzeige'. Entfernt den Code aus dem Gerät.

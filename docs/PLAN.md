@@ -73,16 +73,27 @@ docs/                   PLAN.md (diese Datei), ENTSCHEIDUNGEN.md
 CLAUDE.md               Arbeitsregeln für Claude-Sitzungen
 ```
 
-## Anmeldung, Zuhause und Kopplung
+## Anmeldung, Haushalte und Kopplung
 
 - **Kein Google-Login, kein Passwort.** Jedes Gerät meldet sich **anonym** bei Firebase Authentication an
-  (eigene `uid` je Gerät/Browser). Ob es gekoppelt ist, erkennt die App beim Start am eigenen Gerätedokument
-  `households/zuhause/devices/{uid}` – lesbar nur, wenn es existiert. Kein `localStorage`.
-- **Genau ein Haushalt: „Zuhause“** mit der festen ID `households/zuhause`, ohne Namen. Solange er nicht
-  eingerichtet ist (die Startseite liest dazu `einrichtung/abgeschlossen`), bietet die Startseite
-  **„Zuhause einrichten“** mit „Wer bist du?“ an. Das erste Gerät legt dann in **einem Batch** Zuhause, die fünf
-  Mitglieder (Farben wie im Gerüst), den Beitrittscode, sein Gerät als Person und `einrichtung/abgeschlossen` an.
-  Danach zeigt die Startseite nur noch „Ich wurde eingeladen“, und die Regeln verbieten jede weitere Einrichtung.
+  (eigene `uid` je Gerät/Browser). Ob und wo es gekoppelt ist, erkennt die App beim Start am eigenen
+  Gerätedokument `households/{hid}/devices/{uid}` – sie fragt alle bekannten Haushalte gleichzeitig ab, lesbar ist
+  es nur dort, wo es existiert. Kein `localStorage`.
+- **Feste Liste getrennter Haushalte** (seit v0.10.0, `HAUSHALTE` in `js/config.js`, gespiegelt in
+  `haushaltAdmin()`/`einrichtungsSperre()` der Regeln):
+
+  | ID | Name | Admin | Mitglieder beim Einrichten | Sperre | Einrichtung über |
+  | --- | --- | --- | --- | --- | --- |
+  | `zuhause` | Zuhause | `christoph` | Christoph, Sandra, Moira, Paula, Laura | `einrichtung/abgeschlossen` | `#/start` |
+  | `jamborek` | Jamborek | `kim` | Kim, Dani, Emilia, Leonie | `einrichtung/jamborek` | `#/start?h=jamborek` |
+
+  Ein Gerät gehört zu genau einem Haushalt; alle Regeln prüfen das Gerät im jeweiligen Haushalt, also sieht
+  Zuhause nichts von Jamborek und umgekehrt. Weitere Haushalte: Eintrag in beiden Listen, Regeln einspielen.
+- **Einrichten:** Solange ein Haushalt nicht eingerichtet ist (die Startseite liest sein Merkdokument in
+  `einrichtung/`), bietet die Startseite **„<Name> einrichten“** mit „Wer bist du?“ an – für Zuhause ohne Zusatz,
+  für Jamborek nur mit `?h=jamborek`. Das erste Gerät legt dann in **einem Batch** den Haushalt, seine Mitglieder,
+  den Beitrittscode, sein Gerät als Person und das Merkdokument an. Danach zeigt die Startseite nur noch „Ich wurde
+  eingeladen“, und die Regeln verbieten jede weitere Einrichtung dieses Haushalts.
 - **Einladen** (Einstellungen bzw. „Join“ am Board; an Anzeigen nur mit Tablet-PIN): QR-Code mit dem Link
   `…/putzteufel/#/beitreten?c=<code>` (der Teil nach `#` geht nicht an den Server), ein Link-Knopf und der
   **Einladungscode** zum Abtippen am Fernseher: **8 Zeichen** in zwei Vierergruppen, z. B. `K3M9-X2QA`, aus
@@ -90,7 +101,9 @@ CLAUDE.md               Arbeitsregeln für Claude-Sitzungen
   „**Code erneuern**“ macht alte Einladungen ungültig.
 - **Beitritt in zwei Schritten:**
   1. Das Gerät legt `devices/{uid}` mit `rolle: 'neu'` und dem Code an. Die Regel vergleicht den Code per `get()`
-     mit `households/{id}/geheim/beitritt` – für das Gerät selbst ist dieses Dokument nicht lesbar.
+     mit `households/{id}/geheim/beitritt` – für das Gerät selbst ist dieses Dokument nicht lesbar. Der Code
+     nennt den Haushalt nicht: Die App probiert ihn der Reihe nach in jedem Haushalt, die Regeln lassen ihn nur
+     dort zu, wo er stimmt.
   2. „**Ich bin …**“ (`rolle: 'person'`, `mitglied`) oder „**Anzeige oder Tablet**“ (`rolle: 'anzeige'`). Dabei wird der Code aus
      dem Gerätedokument entfernt. Aus „anzeige“ kann ein Gerät nicht selbst „person“ werden.
 - **Rollen:** `person` liest und schreibt alles außer Mitgliedern; `anzeige` (Fernseher, Tablet, gemeinsamer Laptop)
@@ -116,10 +129,11 @@ CLAUDE.md               Arbeitsregeln für Claude-Sitzungen
 ## Datenmodell (Firestore)
 
 ```
-einrichtung/abgeschlossen                           von jedem angemeldeten Gerät lesbar; sperrt weitere Einrichtung
+einrichtung/{sperre}                                von jedem angemeldeten Gerät lesbar; sperrt weitere Einrichtung
+                                                    (Zuhause: „abgeschlossen“, Jamborek: „jamborek“)
   erstelltAm
 
-households/zuhause                                  der einzige Haushalt („Zuhause“), feste ID, kein Name
+households/{hid}                                   „zuhause“ oder „jamborek“ (feste IDs, Name nur in config.js)
   wochenwechsel { wochentag: 0, stunde: 20, minute: 0 } (fest), erstelltAm, erstelltVon (uid)
 
 households/{haushaltId}/members/{mitgliedId}        Mitglied, ID z. B. "christoph" (neue: automatische ID)
@@ -197,7 +211,7 @@ households/{haushaltId}/entsperrt/{uid}             Freigabe eines Geräts ohne 
 | `#/` | Handy | **„Meine Aufgaben“**: Gruß mit Avatar (antippen = Profilbild wählen), **„Bei mir“** (auch als Helfer; ✓ Erledigt / Zurück / 👥 „Wer macht mit?“), **„Roboter“** (nur wenn ein Roboter etwas übernommen hat; ✓ Erledigt / 👥) und **„Offen“** (Übernehmen) als schlichte Listen, Zeilen mit Streifen in der Typ-Farbe. **Plus-Knopf** für eine einmalige Aufgabe (nur Titel) |
 | `#/statistik` | Handy | Je Mitglied (auch Roboter) „Diese Woche“ und „Insgesamt“: Anzahl erledigt (davon groß) und Balken nach Aufwandspunkten (groß = 2, klein = 1), aus dem Verlauf; Helfer zählen voll mit |
 | `#/einstellungen` | Handy | **Wochenaufgaben** (✎ umbenennen, ✕ löschen, Hinzufügen), **Handy einladen** (QR-Code, Einladungscode, ein Knopf „Link teilen“ bzw. „Link kopieren“, Code erneuern), **Mitglieder** (Admin: antippen = Name/Farbe ändern, „Neu“ = Person oder Roboter anlegen), **Geräte** (entfernen/entkoppeln), Versionsangabe |
-| `#/start` | neue Geräte | Solange Zuhause nicht eingerichtet ist: „Zuhause einrichten“ mit „Wer bist du?“. Danach nur „Ich wurde eingeladen“ mit Feld für den Einladungscode |
+| `#/start` | neue Geräte | Solange der Haushalt (Zuhause bzw. mit `?h=jamborek` Jamborek) nicht eingerichtet ist: „<Name> einrichten“ mit „Wer bist du?“. Danach nur „Ich wurde eingeladen“ mit Feld für den Einladungscode |
 | `#/beitreten` | neue Geräte | Koppelt per Einladung und fragt „Wer bist du?“ bzw. „Anzeige“ |
 
 Unten gibt es am Handy eine Navigation: Aufgaben, Board, Statistik, Einstellungen. Auf großen Querformat-Bildschirmen ist sie im
@@ -209,7 +223,7 @@ Board ausgeblendet (der Schriftzug „Putzteufel“ führt zurück).
 | --- | --- | --- |
 | 0 – Einrichtung | Firebase-Projekt anlegen (durch Christoph), Web-App registrieren, Firestore und anonyme Anmeldung einschalten | **erledigt** (`putzteufel-b6e23`) |
 | 1 – Gerüst | Statische PWA, Router mit drei Ansichten, Manifest, Service Worker, Icons, Platzhalter-Daten, GitHub Pages | **erledigt** |
-| 2 – Daten & Kopplung | Firebase SDK einbinden, anonyme Anmeldung, Haushalt anlegen, Einladung per Link/QR/Code, „Ich bin …“, Fernseher als Anzeige, Geräteliste, Code erneuern, Firestore-Regeln, ein einziger Haushalt | **erledigt** |
+| 2 – Daten & Kopplung | Firebase SDK einbinden, anonyme Anmeldung, Haushalt anlegen, Einladung per Link/QR/Code, „Ich bin …“, Fernseher als Anzeige, Geräteliste, Code erneuern, Firestore-Regeln, ein einziger Haushalt (seit v0.10.0 zwei getrennte: Zuhause, Jamborek) | **erledigt** |
 | 3 – Aufgabenlogik | Aufgaben in Firestore (nur Titel), Übernehmen/Zurückgeben/Erledigt in Echtzeit, Wochenreset per Transaktion, `log`-Einträge, einmalige Aufgaben, **interaktives Board mit Drag & Drop**, Wochenaufgaben in den Einstellungen verwalten, Demo- und Test-Code entfernt, Regeln im Emulator geprüft (49 Prüfungen) | **umgesetzt** (v0.3.0) |
 | 4 – Ansichten | Nur noch, was Christoph ausdrücklich verlangt (Grundsatz: minimal). Bisher: Aufwand, Bildausschnitt, Statistik (v0.6–0.7); Helfer, „Alle“, Putzroboter, Admin für Mitglieder (v0.8.0); Tablet-Modus mit PIN (v0.9.0, 119 Regelprüfungen) | laufend |
 | 5 – Inbetriebnahme | Echte Aufgaben und Mitglieder anlegen, alle Handys und den Fernseher koppeln, Alltagstest | geplant |

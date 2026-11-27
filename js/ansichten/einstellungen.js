@@ -3,7 +3,7 @@
 // an (auch Roboter), ändert Name und Farbe und legt die Tablet-PIN fest.
 
 import {
-  holeZustand, abonniere, mitglied, geraetEntfernen, codeErneuern, istAdmin,
+  holeZustand, abonniere, mitglied, geraetEntfernen, codeErneuern, istAdmin, meinHaushalt,
   einladungsLink, einladungsCode, aufgabeAnlegen, aufgabeUmbenennen, aufgabeLoeschen, aufwandSetzen,
   tabletPinSetzen, beobachteTabletPin,
 } from '../store.js';
@@ -134,7 +134,7 @@ export function einstellungen(ziel) {
         }, g.id === z.uid ? 'Entkoppeln' : 'Entfernen'),
       )))),
 
-      el('p', { class: 'fusszeile' }, `Putzteufel ${APP_VERSION}`),
+      el('p', { class: 'fusszeile' }, `Putzteufel ${APP_VERSION} · ${meinHaushalt().name}`),
     );
     if (neuFeldHatteFokus) neuFeld.focus();
     if (pinFeldHatteFokus) pinFeld.focus();

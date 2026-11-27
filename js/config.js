@@ -1,7 +1,7 @@
 // Zentrale Einstellungen der App.
 
 // Bei jeder Veröffentlichung zusammen mit CACHE_VERSION in sw.js erhöhen.
-export const APP_VERSION = '0.9.0';
+export const APP_VERSION = '0.10.0';
 
 // Firebase-Konfiguration der Web-App „putzteufel-web“ im Projekt putzteufel-b6e23.
 //
@@ -21,8 +21,42 @@ export const firebaseConfig = {
 // (https://www.gstatic.com/firebasejs/<VERSION>/…). Nur bewusst anheben.
 export const FIREBASE_SDK_VERSION = '12.19.0';
 
-// Wer Mitglieder anlegen und bearbeiten darf (Name, Farbe). Muss zu adminMitglied() in
-// firestore.rules passen – geschützt wird dort.
-export const ADMIN_MITGLIED = 'christoph';
+// Die Haushalte – komplett getrennt: Ein Gerät gehört zu genau einem Haushalt und sieht nur
+// dessen Daten. Muss zu haushaltAdmin() und einrichtungsSperre() in firestore.rules passen –
+// geschützt wird dort.
+//   name:       wird beim Einrichten und in den Einstellungen angezeigt
+//   admin:      Mitglied, das Mitglieder anlegt, Name und Farbe ändert und die Tablet-PIN festlegt
+//   sperre:     Merkdokument einrichtung/<sperre>, das eine zweite Einrichtung verhindert
+//               (Zuhause hat aus der Zeit mit nur einem Haushalt „abgeschlossen“)
+//   mitglieder: werden beim Einrichten angelegt
+// Eingerichtet wird über #/start?h=<id> (Zuhause auch ohne Angabe), nur einmal je Haushalt.
+export const HAUSHALTE = {
+  zuhause: {
+    name: 'Zuhause',
+    admin: 'christoph',
+    sperre: 'abgeschlossen',
+    mitglieder: [
+      { id: 'christoph', name: 'Christoph', farbe: '#3b82f6' },
+      { id: 'sandra', name: 'Sandra', farbe: '#a855f7' },
+      { id: 'moira', name: 'Moira', farbe: '#14b8a6' },
+      { id: 'paula', name: 'Paula', farbe: '#f59e0b' },
+      { id: 'laura', name: 'Laura', farbe: '#ec4899' },
+    ],
+  },
+  jamborek: {
+    name: 'Jamborek',
+    admin: 'kim',
+    sperre: 'jamborek',
+    mitglieder: [
+      { id: 'kim', name: 'Kim', farbe: '#3b82f6' },
+      { id: 'dani', name: 'Dani', farbe: '#a855f7' },
+      { id: 'emilia', name: 'Emilia', farbe: '#14b8a6' },
+      { id: 'leonie', name: 'Leonie', farbe: '#f59e0b' },
+    ],
+  },
+};
+
+// Haushalt der Startseite ohne ?h=… (Einrichtung).
+export const STANDARD_HAUSHALT = 'zuhause';
 
 export const firebaseBereit = () => firebaseConfig !== null && FIREBASE_SDK_VERSION !== null;

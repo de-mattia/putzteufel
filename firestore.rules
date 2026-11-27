@@ -4,11 +4,15 @@ rules_version = '2';
 //
 // Grundsatz: Zugriff nur für Geräte, die an den Haushalt gekoppelt sind, d. h.
 // households/{hid}/devices/{uid} existiert für die anonyme Anmeldung des Geräts.
+// Es gibt eine feste Liste von Haushalten (zuhause, jamborek), komplett getrennt: Jede Regel
+// prüft das Gerät im eigenen Haushalt, ein Gerät von Zuhause sieht nichts von Jamborek und
+// umgekehrt.
 // Rollen eines Geräts: 'person' (darf schreiben), 'anzeige' (Fernseher, Tablet, gemeinsamer
 // Laptop: liest; nach Eingabe der Tablet-PIN darf es Karten auf dem Board verschieben,
 // Verlaufseinträge anlegen und den Beitrittscode lesen) und 'neu' (gerade beigetreten, wählt
 // noch „Ich bin …“; nur lesen). Mitglieder anlegen und bearbeiten sowie die Tablet-PIN
-// festlegen darf nur der Admin (Christoph). Roboter sind Mitglieder ohne eigenes Gerät.
+// festlegen darf nur der Admin des Haushalts (Zuhause: Christoph, Jamborek: Kim). Roboter sind
+// Mitglieder ohne eigenes Gerät.
 //
 // Einspielen: npx firebase-tools@15.34.0 deploy --only firestore:rules
 // Prüfen (Emulator): siehe tools/regeln-pruefen.mjs
@@ -32,10 +36,27 @@ service cloud.firestore {
       return /databases/$(database)/documents/households/$(hid)/members/$(mid);
     }
 
-    // Es gibt nur einen Haushalt: „zuhause“. Beim Einrichten entsteht dieses Merkdokument mit;
-    // danach ist jede weitere Einrichtung gesperrt.
-    function einrichtungPfad() {
-      return /databases/$(database)/documents/einrichtung/abgeschlossen;
+    // Die Haushalte – muss zu HAUSHALTE in js/config.js passen. Je Haushalt: der Admin und das
+    // Merkdokument einrichtung/<sperre>, das beim Einrichten mit entsteht und jede weitere
+    // Einrichtung sperrt (Zuhause hat aus der Zeit mit nur einem Haushalt „abgeschlossen“).
+    function haushaltAdmin(hid) {
+      return {'zuhause': 'christoph', 'jamborek': 'kim'}.get(hid, '');
+    }
+
+    function einrichtungsSperre(hid) {
+      return {'zuhause': 'abgeschlossen', 'jamborek': 'jamborek'}.get(hid, '');
+    }
+
+    function haushaltZurSperre(dok) {
+      return {'abgeschlossen': 'zuhause', 'jamborek': 'jamborek'}.get(dok, '');
+    }
+
+    function bekannterHaushalt(hid) {
+      return hid in ['zuhause', 'jamborek'];
+    }
+
+    function einrichtungPfad(hid) {
+      return /databases/$(database)/documents/einrichtung/$(einrichtungsSperre(hid));
     }
 
     function gekoppelt(hid) {
@@ -54,14 +75,9 @@ service cloud.firestore {
       return gekoppelt(hid) && rolle(hid) == 'anzeige';
     }
 
-    // Der Admin legt Mitglieder an und ändert Name und Farbe. Muss zu ADMIN_MITGLIED in
-    // js/config.js passen.
-    function adminMitglied() {
-      return 'christoph';
-    }
-
+    // Der Admin legt Mitglieder an, ändert Name und Farbe und legt die Tablet-PIN fest.
     function istAdmin(hid) {
-      return istPerson(hid) && get(eigenesGeraetPfad(hid)).data.mitglied == adminMitglied();
+      return istPerson(hid) && get(eigenesGeraetPfad(hid)).data.mitglied == haushaltAdmin(hid);
     }
 
     // Gerät hat den Haushalt angelegt (nach dem Batch ist es als Gründer eingetragen).
@@ -169,14 +185,14 @@ service cloud.firestore {
       return exists(mitgliedPfad(hid, mid)) && get(mitgliedPfad(hid, mid)).data.get('art', 'person') == 'person';
     }
 
-    // Jedes angemeldete Gerät darf lesen, ob Zuhause schon eingerichtet ist (Startseite).
+    // Jedes angemeldete Gerät darf lesen, ob ein Haushalt schon eingerichtet ist (Startseite).
     match /einrichtung/{dok} {
       allow get: if angemeldet();
       allow list: if false;
-      allow create: if dok == 'abgeschlossen'
+      allow create: if haushaltZurSperre(dok) != ''
         && nurFelder(['erstelltAm'])
         && neu().erstelltAm == request.time
-        && gruendet('zuhause');
+        && gruendet(haushaltZurSperre(dok));
       allow update, delete: if false;
     }
 
@@ -184,12 +200,13 @@ service cloud.firestore {
       allow get: if gekoppelt(hid);
       allow list: if false;
 
-      // Das erste Gerät richtet „zuhause“ ein und koppelt sich im selben Batch als Person.
-      // Dabei entsteht einrichtung/abgeschlossen, das jede weitere Einrichtung sperrt.
+      // Das erste Gerät richtet einen der bekannten Haushalte ein und koppelt sich im selben
+      // Batch als Person. Dabei entsteht sein Merkdokument in einrichtung/, das jede weitere
+      // Einrichtung dieses Haushalts sperrt.
       allow create: if angemeldet()
-        && hid == 'zuhause'
-        && !exists(einrichtungPfad())
-        && existsAfter(einrichtungPfad())
+        && bekannterHaushalt(hid)
+        && !exists(einrichtungPfad(hid))
+        && existsAfter(einrichtungPfad(hid))
         && nurFelder(['wochenwechsel', 'erstelltAm', 'erstelltVon'])
         && neu().erstelltVon == request.auth.uid
         && neu().erstelltAm == request.time

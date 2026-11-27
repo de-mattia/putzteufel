@@ -283,6 +283,67 @@ await erwarte('Entfernter Fernseher verschiebt Karte', false, () => schreiben(fe
 await erwarte('Zweites Handy entkoppelt sich selbst', true, () => schreiben(handy, [{ art: 'loeschen', pfad: `${h}/devices/${handy.uid}` }]));
 await erwarte('Gründer löscht Wochenaufgabe', true, () => schreiben(gruender, [{ art: 'loeschen', pfad: `${h}/tasks/bad` }]));
 
+console.log('\nZweiter Haushalt „jamborek“ (komplett getrennt, Admin = Kim)');
+const j = 'households/jamborek';
+const kim = await geraetAnmelden();
+const dani = await geraetAnmelden();
+const jCode = kennung();
+const jGruendung = (geraet, sperre) => [
+  { art: 'anlegen', pfad: j, zeit: ['erstelltAm'], daten: { wochenwechsel: WECHSEL, erstelltVon: geraet.uid } },
+  { art: 'anlegen', pfad: `${j}/geheim/beitritt`, daten: { code: jCode } },
+  { art: 'anlegen', pfad: `${j}/members/kim`, daten: { name: 'Kim', farbe: '#3b82f6', reihenfolge: 0 } },
+  { art: 'anlegen', pfad: `${j}/members/dani`, daten: { name: 'Dani', farbe: '#a855f7', reihenfolge: 1 } },
+  { art: 'anlegen', pfad: `${j}/devices/${geraet.uid}`, zeit: ['gekoppeltAm'], daten: { rolle: 'person', mitglied: 'kim', name: 'Prüfung' } },
+  ...(sperre ? [{ art: 'anlegen', pfad: `einrichtung/${sperre}`, zeit: ['erstelltAm'], daten: {} }] : []),
+];
+const jMitglied = (geraet, pfad, id) => schreiben(geraet, [{ art: 'anlegen', pfad: `${pfad}/members/${id}`, daten: { name: 'X', farbe: '#000000', reihenfolge: 9 } }]);
+const jAufgabe = (geraet, pfad) => schreiben(geraet, [{
+  art: 'anlegen', pfad: `${pfad}/tasks/${kennung()}`, zeit: ['erstelltAm'], daten: { titel: 'X', typ: 'woche', ...OFFEN },
+}]);
+await erwarte('Einrichtungsstand Jamborek lesen (noch nicht eingerichtet)', true, () => lesen(kim, 'einrichtung/jamborek'), [404]);
+await erwarte('Jamborek ohne Einrichtungssperre anlegen', false, () => schreiben(kim, jGruendung(kim, null)));
+await erwarte('Jamborek mit unbekannter Sperre anlegen', false, () => schreiben(kim, jGruendung(kim, 'irgendwas')));
+await erwarte('Jamborek einrichten, Kim koppelt sich', true, () => schreiben(kim, jGruendung(kim, 'jamborek')));
+await erwarte('Einrichtungsstand Jamborek lesen (eingerichtet)', true, () => lesen(dani, 'einrichtung/jamborek'));
+await erwarte('Jamborek ein zweites Mal einrichten', false, () => schreiben(dani, jGruendung(dani, 'jamborek')));
+await erwarte('Kim legt ein Mitglied an (Admin von Jamborek)', true, () => schreiben(kim, [{ art: 'anlegen', pfad: `${j}/members/emilia`, daten: { name: 'Emilia', farbe: '#14b8a6', reihenfolge: 2 } }]));
+await erwarte('Kim legt die Tablet-PIN von Jamborek fest', true, () => schreiben(kim, [{ art: 'setzen', pfad: `${j}/geheim/tablet`, daten: { pin: '2468' } }]));
+await erwarte('Kim legt eine Aufgabe in Jamborek an', true, () => jAufgabe(kim, j));
+
+await erwarte('Zuhause liest Jamborek', false, () => lesen(gruender, j));
+await erwarte('Zuhause liest Mitglieder von Jamborek', false, () => lesen(gruender, `${j}/members`));
+await erwarte('Zuhause liest Aufgaben von Jamborek', false, () => lesen(gruender, `${j}/tasks`));
+await erwarte('Zuhause liest den Verlauf von Jamborek', false, () => lesen(gruender, `${j}/log`));
+await erwarte('Zuhause liest Geräte von Jamborek', false, () => lesen(gruender, `${j}/devices`));
+await erwarte('Zuhause liest den Beitrittscode von Jamborek', false, () => lesen(gruender, `${j}/geheim/beitritt`));
+await erwarte('Zuhause liest die Tablet-PIN von Jamborek', false, () => lesen(gruender, `${j}/geheim/tablet`));
+await erwarte('Christoph legt ein Mitglied in Jamborek an', false, () => jMitglied(gruender, j, 'christoph2'));
+await erwarte('Zuhause legt eine Aufgabe in Jamborek an', false, () => jAufgabe(gruender, j));
+await erwarte('Zuhause tritt Jamborek ohne dessen Code bei', false, () => schreiben(gruender, [{
+  art: 'anlegen', pfad: `${j}/devices/${gruender.uid}`, zeit: ['gekoppeltAm'], daten: { rolle: 'neu', mitglied: null, name: 'x', code },
+}]));
+
+await erwarte('Jamborek liest Zuhause', false, () => lesen(kim, h));
+await erwarte('Jamborek liest Mitglieder von Zuhause', false, () => lesen(kim, `${h}/members`));
+await erwarte('Jamborek liest Aufgaben von Zuhause', false, () => lesen(kim, `${h}/tasks`));
+await erwarte('Jamborek liest den Beitrittscode von Zuhause', false, () => lesen(kim, `${h}/geheim/beitritt`));
+await erwarte('Kim legt ein Mitglied in Zuhause an', false, () => jMitglied(kim, h, 'kim'));
+await erwarte('Kim legt eine Aufgabe in Zuhause an', false, () => jAufgabe(kim, h));
+await erwarte('Kim legt die Tablet-PIN von Zuhause fest', false, () => schreiben(kim, [{ art: 'setzen', pfad: `${h}/geheim/tablet`, daten: { pin: '1111' } }]));
+
+await erwarte('Dani tritt Jamborek mit dessen Code bei', true, () => schreiben(dani, [{
+  art: 'anlegen', pfad: `${j}/devices/${dani.uid}`, zeit: ['gekoppeltAm'], daten: { rolle: 'neu', mitglied: null, name: 'x', code: jCode },
+}]));
+await erwarte('„Ich bin Dani“ wählen', true, () => schreiben(dani, [{
+  art: 'aendern', pfad: `${j}/devices/${dani.uid}`, daten: { rolle: 'person', mitglied: 'dani' }, entfernen: ['code'],
+}]));
+await erwarte('„Ich bin Christoph“ in Jamborek wählen', false, () => schreiben(dani, [{
+  art: 'aendern', pfad: `${j}/devices/${dani.uid}`, daten: { rolle: 'person', mitglied: 'christoph' },
+}]));
+await erwarte('Dani legt ein Mitglied an (keine Admin-Rechte)', false, () => jMitglied(dani, j, 'x7'));
+await erwarte('Dani liest Aufgaben von Jamborek', true, () => lesen(dani, `${j}/tasks`));
+await erwarte('Dani liest Aufgaben von Zuhause', false, () => lesen(dani, `${h}/tasks`));
+
 const fehler = ergebnisse.filter((ok) => !ok).length;
 console.log(`\n${ergebnisse.length - fehler} von ${ergebnisse.length} Prüfungen bestanden.`);
 process.exitCode = fehler ? 1 : 0;

@@ -3,8 +3,7 @@
 // tut, die Seite in den Hintergrund geht oder jemand „Sperren“ tippt. Ob die PIN stimmt,
 // entscheiden die Firestore-Regeln (siehe tabletEntsperren in store.js).
 
-import { brauchtPin, tabletEntsperren, tabletSperren, mitglied } from './store.js';
-import { ADMIN_MITGLIED } from './config.js';
+import { brauchtPin, tabletEntsperren, tabletSperren, mitglied, meinHaushalt } from './store.js';
 import { el, fuelle } from './ui.js';
 
 const LEERLAUF_MS = 2 * 60 * 1000;
@@ -150,7 +149,8 @@ export function tabletSperre(beiAenderung) {
       aktiv();
       return Promise.resolve(true);
     }
-    const admin = mitglied(ADMIN_MITGLIED);
+    const haushalt = meinHaushalt();
+    const admin = haushalt && mitglied(haushalt.admin);
     hilfe.textContent = `Zum Bearbeiten an diesem Gerät. Die Tablet-PIN legt ${admin ? admin.name : 'der Admin'} in den Einstellungen fest.`;
     eingabe = '';
     zeichne();

@@ -1,13 +1,17 @@
-// #/start – für noch nicht gekoppelte Geräte. Ist Zuhause noch nicht eingerichtet, richtet
-// das erste Gerät es hier ein („Wer bist du?“). Danach geht es nur noch per Einladung;
-// die Firestore-Regeln sperren jede weitere Einrichtung.
+// #/start – für noch nicht gekoppelte Geräte. Ist der Haushalt noch nicht eingerichtet, richtet
+// das erste Gerät ihn hier ein („Wer bist du?“). Danach geht es nur noch per Einladung;
+// die Firestore-Regeln sperren jede weitere Einrichtung. Welcher Haushalt: #/start?h=jamborek,
+// ohne Angabe Zuhause.
 
-import { holeZustand, abonniere, zuhauseEinrichten, leseEinladung, STANDARD_MITGLIEDER } from '../store.js';
+import { holeZustand, abonniere, haushaltEinrichten, leseEinladung } from '../store.js';
+import { HAUSHALTE, STANDARD_HAUSHALT } from '../config.js';
 import { el, fuelle, avatar } from '../ui.js';
 
-export function start(ziel) {
+export function start(ziel, parameter) {
   const wurzel = el('div', { class: 'seite start' });
   ziel.append(wurzel);
+  const hid = HAUSHALTE[parameter.get('h')] ? parameter.get('h') : STANDARD_HAUSHALT;
+  const haushalt = HAUSHALTE[hid];
 
   // Einladung per Code (für den Fernseher) oder eingefügtem Link – bleibt beim Neuzeichnen erhalten
   const codeFeld = el('input', {
@@ -38,12 +42,12 @@ export function start(ziel) {
     fehler = null;
     zeichne();
     try {
-      await zuhauseEinrichten(mitgliedId);
+      await haushaltEinrichten(hid, mitgliedId);
       location.hash = '#/';
     } catch (e) {
       console.error(e);
       fehler = e.code === 'permission-denied'
-        ? 'Zuhause ist schon eingerichtet. Bitte über eine Einladung beitreten.'
+        ? `${haushalt.name} ist schon eingerichtet. Bitte über eine Einladung beitreten.`
         : 'Das hat nicht geklappt. Bitte Internetverbindung prüfen und erneut versuchen.';
       arbeitet = false;
       zeichne();
@@ -63,13 +67,13 @@ export function start(ziel) {
       ),
       meldung && el('p', { class: 'meldung' }, meldung),
 
-      eingerichtet === false && el(
+      eingerichtet[hid] === false && el(
         'section',
         { class: 'einstellung' },
-        el('h2', {}, 'Zuhause einrichten'),
+        el('h2', {}, `${haushalt.name} einrichten`),
         el('p', { class: 'einstellung-text' }, 'Nur einmal, auf dem ersten Handy. Danach kommen alle anderen Geräte per Einladung dazu.'),
         el('p', { class: 'feld-titel' }, 'Wer bist du?'),
-        el('div', { class: 'personen-wahl' }, STANDARD_MITGLIEDER.map((m) => el(
+        el('div', { class: 'personen-wahl' }, haushalt.mitglieder.map((m) => el(
           'button',
           { type: 'button', class: 'person-knopf', disabled: arbeitet, onclick: () => einrichten(m.id) },
           avatar(m), el('span', {}, m.name),
@@ -77,7 +81,7 @@ export function start(ziel) {
         fehler && el('p', { class: 'feld-fehler' }, fehler),
       ),
 
-      eingerichtet !== false && el(
+      eingerichtet[hid] !== false && el(
         'section',
         { class: 'einstellung' },
         el('h2', {}, 'Ich wurde eingeladen'),
