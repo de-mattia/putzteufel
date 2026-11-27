@@ -642,6 +642,23 @@ select {
   background: var(--farbe);
 }
 
+/* Report der letzten Woche: „Nichts gemacht“ dezent rot hinterlegt, darunter die Rangliste */
+.report-nichts {
+  border-color: rgba(255, 90, 78, 0.45);
+  background: rgba(255, 90, 78, 0.08);
+}
+
+.statistik .abschnitt > .gruppe + .gruppe,
+.statistik .abschnitt > .gruppe + .leer {
+  margin-top: 0.6rem;
+}
+
+.report-avatare {
+  display: flex;
+  flex: none;
+  gap: 0.25rem;
+}
+
 .fusszeile {
   margin-top: 2rem;
   color: var(--text-2);
