@@ -71,6 +71,28 @@ const wechselFormat = new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: 
 const datumFormat = new Intl.DateTimeFormat('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
 
 export const datumLang = (d) => datumFormat.format(d);
+
+// Kurz und relativ: „heute 14:20“, „gestern 09:05“, sonst „Mo., 23.11.“
+export function zeitKurz(datum, jetzt = new Date()) {
+  const tag = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const tage = Math.round((tag(jetzt) - tag(datum)) / (24 * 60 * 60 * 1000));
+  if (tage === 0) return `heute ${uhrzeitFormat.format(datum)}`;
+  if (tage === 1) return `gestern ${uhrzeitFormat.format(datum)}`;
+  return wechselFormat.format(datum);
+}
+
+// Kurze Meldung unten auf dem Bildschirm, die nach ein paar Sekunden von selbst verschwindet.
+let letzterToast = null;
+export function toast(...inhalt) {
+  if (letzterToast) letzterToast.remove();
+  const meldung = el('div', { class: 'toast', role: 'status' }, inhalt);
+  letzterToast = meldung;
+  document.body.append(meldung);
+  setTimeout(() => {
+    meldung.classList.add('weg');
+    setTimeout(() => meldung.remove(), 400);
+  }, 4000);
+}
 export const wechselText = (d) => `${wechselFormat.format(d)} ${uhrzeitFormat.format(d)}`;
 
 // QR-Code als SVG, Module als ein einziger Pfad

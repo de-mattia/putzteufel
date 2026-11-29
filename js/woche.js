@@ -61,11 +61,17 @@ export function effektiv(aufgabe, wochenSchluessel) {
   };
 }
 
-// Alle sichtbaren Karten der Woche, sortiert nach Titel.
+// Alle sichtbaren Karten der Woche (ohne feste Aufgaben), sortiert nach Titel.
 export function karten(aufgaben, wochenSchluessel) {
   return aufgaben
+    .filter((aufgabe) => aufgabe.typ !== 'fest')
     .map((aufgabe) => ({ aufgabe, zustand: effektiv(aufgabe, wochenSchluessel) }))
     .filter((k) => k.zustand)
     .map(({ aufgabe, zustand }) => ({ ...aufgabe, ...zustand }))
     .sort((a, b) => a.titel.localeCompare(b.titel, 'de'));
 }
+
+// Feste Aufgaben (typ 'fest'): immer da, werden nur abgehakt. Sortiert nach Titel.
+export const festeAufgaben = (aufgaben) => aufgaben
+  .filter((aufgabe) => aufgabe.typ === 'fest')
+  .sort((a, b) => a.titel.localeCompare(b.titel, 'de'));

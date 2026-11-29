@@ -57,10 +57,11 @@ function report(diese, mitglieder, aufgaben, haushalt, eintraege) {
   const zeilen = auswerten(mitglieder, vorige);
   // Roboter zählen in der Rangliste mit, aber nicht zu „Nichts gemacht“.
   const nichts = zeilen.filter((z) => z.anzahl === 0 && !istRoboter(z.m)).map((z) => z.m);
-  // Liegen geblieben: Aufgaben, die es vor dem Wechsel schon gab und die in der Woche niemand erledigt hat.
+  // Liegen geblieben: Aufgaben, die es vor dem Wechsel schon gab und die in der Woche niemand erledigt hat
+  // (feste Aufgaben nicht – die sind immer da).
   const erledigt = new Set(vorige.map((e) => e.aufgabe));
   const liegen = aufgaben
-    .filter((a) => vorher(a.erstelltAm, diese.start) && !erledigt.has(a.id))
+    .filter((a) => a.typ !== 'fest' && vorher(a.erstelltAm, diese.start) && !erledigt.has(a.id))
     .sort((a, b) => a.titel.localeCompare(b.titel, 'de'));
 
   return [

@@ -27,6 +27,7 @@ function wert(v) {
   if (typeof v === 'boolean') return { booleanValue: v };
   if (typeof v === 'number') return { integerValue: String(v) };
   if (typeof v === 'string') return { stringValue: v };
+  if (v instanceof Date) return { timestampValue: v.toISOString() };
   if (Array.isArray(v)) return { arrayValue: { values: v.map(wert) } };
   return { mapValue: { fields: felder(v) } };
 }
@@ -174,6 +175,20 @@ await erwarte('Verlaufseintrag mit Helfern, die keine Liste sind', false, () => 
 ]));
 await erwarte('Zurück nach „Offen“ ohne Helfer', true, () => schreiben(gruender, [karte('bad', { ...OFFEN, helfer: [] })]));
 
+console.log('\nFeste Aufgaben (immer offen, „Erledigt“ = Verlaufseintrag)');
+const FEST = { titel: 'Wäsche aufhängen', typ: 'fest', aufwand: 'klein', ...OFFEN };
+const festErledigt = (wer, extra = {}) => [
+  { ...karte('waesche', { zuletztVon: wer, ...extra }), zeit: extra.zuletztAm ? [] : ['zuletztAm'] },
+  { ...eintrag('Wäsche aufhängen'), daten: { aufgabe: 'waesche', titel: 'Wäsche aufhängen', erledigtVon: wer, helfer: [], kw: '2026-W43', aufwand: 'klein' } },
+];
+await erwarte('Feste Aufgabe anlegen', true, () => schreiben(gruender, [neueKarte('waesche', FEST)]));
+await erwarte('Feste Aufgabe mit „zuletzt“ anlegen', false, () => schreiben(gruender, [neueKarte('x8', { ...FEST, zuletztVon: 'sandra', zuletztAm: new Date() })]));
+await erwarte('Feste Aufgabe übernehmen', false, () => schreiben(gruender, [karte('waesche', { status: 'uebernommen', uebernommenVon: 'christoph', statusWoche: '2026-W43' })]));
+await erwarte('Feste Aufgabe mit Status-Woche', false, () => schreiben(gruender, [karte('waesche', { statusWoche: '2026-W43' })]));
+await erwarte('Feste Aufgabe erledigen (Verlauf, zuletzt)', true, () => schreiben(gruender, festErledigt('christoph')));
+await erwarte('Feste Aufgabe mit eigener Uhrzeit erledigen', false, () => schreiben(gruender, festErledigt('christoph', { zuletztAm: new Date('2026-01-01T00:00:00Z') })));
+await erwarte('„Zuletzt“ an einer Wochenaufgabe', false, () => schreiben(gruender, [{ ...karte('bad', { zuletztVon: 'christoph' }), zeit: ['zuletztAm'] }]));
+
 console.log('\nFernseher (Anzeige)');
 await erwarte('Beitreten mit richtigem Code direkt als Anzeige', false, () => beitritt(fernseher, code, 'anzeige'));
 await erwarte('Beitreten mit richtigem Code', true, () => beitritt(fernseher, code));
@@ -220,6 +235,8 @@ await erwarte('Karte nach „Erledigt“ ziehen mit Verlaufseintrag', true, () =
 await erwarte('Karte zurück nach „Offen“', true, () => schreiben(fernseher, [karte('bad', OFFEN)]));
 await erwarte('Karte an „Alle“ (mit Helfern) übernehmen', true, () => schreiben(fernseher, [karte('bad', { status: 'uebernommen', uebernommenVon: 'christoph', helfer: ['sandra', 'oma'], statusWoche: '2026-W43' })]));
 await erwarte('Karte zurück nach „Offen“ (Helfer entfernt)', true, () => schreiben(fernseher, [karte('bad', { ...OFFEN, helfer: [] })]));
+await erwarte('Feste Aufgabe erledigen (entsperrt)', true, () => schreiben(fernseher, festErledigt('sandra')));
+await erwarte('Feste Aufgabe umbenennen', false, () => schreiben(fernseher, [karte('waesche', { titel: 'X' })]));
 await erwarte('Mitglied umbenennen', false, () => schreiben(fernseher, [{ art: 'aendern', pfad: `${h}/members/sandra`, daten: { name: 'X' } }]));
 await erwarte('Karte umbenennen', false, () => schreiben(fernseher, [karte('bad', { titel: 'gehackt' })]));
 await erwarte('Aufwand ändern', false, () => schreiben(fernseher, [karte('bad', { aufwand: 'gross' })]));
@@ -243,6 +260,7 @@ await erwarte('Mit der neuen PIN entsperren', true, () => entsperren(fernseher, 
 await erwarte('Karte verschieben (neu entsperrt)', true, () => schreiben(fernseher, [karte('bad', { status: 'uebernommen', uebernommenVon: 'sandra', statusWoche: '2026-W43' })]));
 await erwarte('Sperren (Freigabe löschen)', true, () => schreiben(fernseher, [{ art: 'loeschen', pfad: `${h}/entsperrt/${fernseher.uid}` }]));
 await erwarte('Karte verschieben nach dem Sperren', false, () => schreiben(fernseher, [karte('bad', { ...OFFEN, helfer: [] })]));
+await erwarte('Feste Aufgabe nach dem Sperren erledigen', false, () => schreiben(fernseher, festErledigt('sandra')));
 
 console.log('\nZweites Handy (Person)');
 await erwarte('Beitreten mit richtigem Code', true, () => beitritt(handy, code));

@@ -8,6 +8,7 @@ import { putzwoche, STANDARD_WECHSEL } from './woche.js';
 import { HAUSHALTE } from './config.js';
 
 let haushaltId = null; // Haushalt dieses Geräts, sobald es gekoppelt ist
+const VERLAUF_TAGE = 14; // so weit zurück liest jedes Gerät den Verlauf (Stimmungsbarometer)
 const ZEICHEN = '23456789abcdefghjkmnpqrstuvwxyz'; // ohne 0, 1, i, l, o
 const CODE_LAENGE = 8; // 31^8 ≈ 8,5 · 10^11 Möglichkeiten
 
@@ -29,6 +30,8 @@ const zustand = {
   geraete: [],
   code: null, // Beitrittscode – für Geräte mit Person (Anzeigen holen ihn entsperrt bei Bedarf)
   aufgaben: [],
+  verlauf: [], // Verlaufseinträge der letzten VERLAUF_TAGE Tage (Stimmungsbarometer)
+  verlaufGeladen: false, // Stand vom Server da (erst dann meldet sich der Waschbär)
   offline: false,
 };
 
@@ -118,7 +121,9 @@ function beobachte() {
   stoppeBeobachtung();
   const { fs } = fb;
   const haushalt = haushaltRef();
-  Object.assign(zustand, { haushalt: null, geraet: null, mitglieder: [], geraete: [], code: null, aufgaben: [] });
+  Object.assign(zustand, {
+    haushalt: null, geraet: null, mitglieder: [], geraete: [], code: null, aufgaben: [], verlauf: [], verlaufGeladen: false,
+  });
   aufgabenGeladen = false;
   aufgeraeumtFuer = null;
   codeBeobachtet = false;
@@ -160,6 +165,19 @@ function beobachte() {
     if (!snap.metadata.fromCache) aufgabenGeladen = true;
     wochenwechselSchreiben();
   }, beiFehler));
+
+  // Nur die neuen Verlaufseinträge, damit nicht bei jedem Start der ganze Verlauf gelesen wird.
+  // Noch nicht bestätigte Zeitpunkte als Schätzung (sonst null).
+  const seit = fs.Timestamp.fromMillis(Date.now() - VERLAUF_TAGE * 24 * 60 * 60 * 1000);
+  beobachter.push(fs.onSnapshot(
+    fs.query(fs.collection(haushalt, 'log'), fs.where('zeitpunkt', '>=', seit)),
+    { includeMetadataChanges: true },
+    (snap) => setze({
+      verlauf: snap.docs.map((d) => d.data({ serverTimestamps: 'estimate' })),
+      verlaufGeladen: zustand.verlaufGeladen || !snap.metadata.fromCache,
+    }),
+    beiFehler,
+  ));
 }
 
 function beobachteCode(haushalt) {
@@ -183,7 +201,7 @@ function entkoppelt(meldung) {
   haushaltId = null;
   setze({
     phase: 'ungekoppelt', meldung, eingerichtet: {}, haushalt: null, geraet: null,
-    mitglieder: [], geraete: [], code: null, aufgaben: [],
+    mitglieder: [], geraete: [], code: null, aufgaben: [], verlauf: [], verlaufGeladen: false,
   });
 }
 
@@ -350,6 +368,20 @@ export function statusSetzen(aufgabe, status, ids = []) {
 }
 
 export const uebernehmen = (aufgabe, mitgliedId) => statusSetzen(aufgabe, 'uebernommen', [mitgliedId]);
+
+// Feste Aufgabe erledigt: Verlaufseintrag und „zuletzt“ an der Karte – die Karte selbst bleibt
+// offen und kann jederzeit wieder abgehakt werden. Die erste ID ist die Hauptperson.
+export function festErledigen(aufgabe, ids) {
+  const { db, fs } = fb;
+  const [haupt, ...helfer] = [...new Set(ids)];
+  const batch = fs.writeBatch(db);
+  batch.update(aufgabeRef(aufgabe.id), { zuletztVon: haupt, zuletztAm: fs.serverTimestamp() });
+  batch.set(fs.doc(fs.collection(haushaltRef(), 'log')), {
+    aufgabe: aufgabe.id, titel: aufgabe.titel, erledigtVon: haupt, helfer, zeitpunkt: fs.serverTimestamp(),
+    kw: aktuelleWoche().schluessel, aufwand: istGross(aufgabe) ? 'gross' : 'klein',
+  });
+  return batch.commit();
+}
 
 // Erledigt behält alle Beteiligten; eine offene Karte erledigt die Person allein.
 export const erledigen = (aufgabe, mitgliedId) =>

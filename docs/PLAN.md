@@ -147,11 +147,12 @@ households/{haushaltId}/devices/{uid}               Gerät
   gekoppeltAm, code (nur während des Beitritts)
 
 households/{haushaltId}/tasks/{aufgabeId}           Aufgabe = Karte (Titel, Person, Aufwand)
-  titel, typ ("woche" | "einmalig"), aufwand ("klein" | "gross"; fehlt bei älteren Aufgaben = "klein"),
+  titel, typ ("woche" | "einmalig" | "fest" ab v0.12.0), aufwand ("klein" | "gross"; fehlt bei älteren Aufgaben = "klein"),
   status ("offen" | "uebernommen" | "erledigt"),
   uebernommenVon (mitgliedId der Hauptperson; null genau dann, wenn "offen"),
   helfer ([mitgliedId, …] weitere Beteiligte; bei "offen" leer; fehlt bei älteren Aufgaben; ab v0.8.0),
-  statusWoche ("2026-W43" – Putzwoche, in der der Status gesetzt wurde, oder null), erstelltAm
+  statusWoche ("2026-W43" – Putzwoche, in der der Status gesetzt wurde, oder null), erstelltAm,
+  zuletztVon, zuletztAm (nur feste Aufgaben: wer sie zuletzt erledigt hat; Serverzeit; ab v0.12.0)
 
 households/{haushaltId}/log/{eintragId}             Verlauf – nur anhängen
   aufgabe (aufgabeId), titel, erledigtVon (mitgliedId der Hauptperson), zeitpunkt, kw ("2026-W43"),
@@ -168,6 +169,11 @@ households/{haushaltId}/entsperrt/{uid}             Freigabe eines Geräts ohne 
   pin, seit (Serverzeit)                            entsteht nur mit der richtigen PIN; löschen = sperren
 ```
 
+- Feste Aufgaben (v0.12.0): immer offen, „Erledigt“ = Verlaufseintrag + `zuletztVon/zuletztAm`; Handy-Abschnitt
+  „Feste Aufgaben“, am Board vierte Spalte (antippen → „Wer hat … erledigt?“).
+- Stimmungsbarometer (v0.12.0, `js/stimmung.js`): je Person aus dem Verlauf der letzten 14 Tage (eigener Listener mit
+  `where('zeitpunkt', '>=', …)`), Halbwertszeit 2 Tage; Karte auf „Aufgaben“, Tagesfenster, Lob nach dem Erledigen,
+  Gesichter in der Board-Legende.
 - Statistik (`#/statistik`): Wochenreport der letzten Putzwoche (wer nichts gemacht hat, wer wie viel, was liegen
   geblieben ist – v0.11.0), dazu „Diese Woche“ und „Insgesamt“; alles aus `log` und `tasks` berechnet.
 - Der `log` ist die Grundlage für die Statistik. Regeln: nur `create` (Person oder entsperrte Anzeige), kein
@@ -227,7 +233,7 @@ Board ausgeblendet (der Schriftzug „Putzteufel“ führt zurück).
 | 1 – Gerüst | Statische PWA, Router mit drei Ansichten, Manifest, Service Worker, Icons, Platzhalter-Daten, GitHub Pages | **erledigt** |
 | 2 – Daten & Kopplung | Firebase SDK einbinden, anonyme Anmeldung, Haushalt anlegen, Einladung per Link/QR/Code, „Ich bin …“, Fernseher als Anzeige, Geräteliste, Code erneuern, Firestore-Regeln, ein einziger Haushalt (seit v0.10.0 zwei getrennte: Zuhause, Jamborek) | **erledigt** |
 | 3 – Aufgabenlogik | Aufgaben in Firestore (nur Titel), Übernehmen/Zurückgeben/Erledigt in Echtzeit, Wochenreset per Transaktion, `log`-Einträge, einmalige Aufgaben, **interaktives Board mit Drag & Drop**, Wochenaufgaben in den Einstellungen verwalten, Demo- und Test-Code entfernt, Regeln im Emulator geprüft (49 Prüfungen) | **umgesetzt** (v0.3.0) |
-| 4 – Ansichten | Nur noch, was Christoph ausdrücklich verlangt (Grundsatz: minimal). Bisher: Aufwand, Bildausschnitt, Statistik (v0.6–0.7); Helfer, „Alle“, Putzroboter, Admin für Mitglieder (v0.8.0); Tablet-Modus mit PIN (v0.9.0); zweiter Haushalt Jamborek (v0.10.0, 151 Regelprüfungen); Wochenreport in der Statistik (v0.11.0) | laufend |
+| 4 – Ansichten | Nur noch, was Christoph ausdrücklich verlangt (Grundsatz: minimal). Bisher: Aufwand, Bildausschnitt, Statistik (v0.6–0.7); Helfer, „Alle“, Putzroboter, Admin für Mitglieder (v0.8.0); Tablet-Modus mit PIN (v0.9.0); zweiter Haushalt Jamborek (v0.10.0, 151 Regelprüfungen); Wochenreport in der Statistik (v0.11.0); feste Aufgaben und Stimmungsbarometer (v0.12.0, 161 Regelprüfungen) | laufend |
 | 5 – Inbetriebnahme | Echte Aufgaben und Mitglieder anlegen, alle Handys und den Fernseher koppeln, Alltagstest | geplant |
 
 ## Später (bewusst nicht jetzt)

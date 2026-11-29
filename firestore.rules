@@ -131,12 +131,18 @@ service cloud.firestore {
       return !('helfer' in neu()) || (neu().helfer is list && neu().helfer.size() <= 20);
     }
 
+    // Feste Aufgaben (typ 'fest') sind immer offen; „Erledigt“ schreibt nur einen Verlaufseintrag
+    // und merkt sich, wer sie zuletzt wann gemacht hat (zuletztVon, zuletztAm).
     function gueltigeAufgabe() {
-      return nurFelder(['titel', 'typ', 'aufwand', 'status', 'uebernommenVon', 'helfer', 'statusWoche', 'erstelltAm'])
+      return nurFelder(['titel', 'typ', 'aufwand', 'status', 'uebernommenVon', 'helfer', 'statusWoche', 'erstelltAm',
+          'zuletztVon', 'zuletztAm'])
         && gueltigerName(neu().titel, 80)
         && gueltigerAufwand()
         && gueltigeHelfer()
-        && neu().typ in ['woche', 'einmalig']
+        && neu().typ in ['woche', 'einmalig', 'fest']
+        && (neu().typ != 'fest' || (neu().status == 'offen' && neu().statusWoche == null))
+        && (!('zuletztVon' in neu()) || (neu().typ == 'fest' && neu().zuletztVon is string))
+        && (!('zuletztAm' in neu()) || (neu().typ == 'fest' && neu().zuletztAm is timestamp))
         && ((neu().status == 'offen' && neu().uebernommenVon == null && neu().get('helfer', []).size() == 0)
           || (neu().status in ['uebernommen', 'erledigt'] && neu().uebernommenVon is string))
         && (neu().statusWoche == null || neu().statusWoche is string);
@@ -299,12 +305,16 @@ service cloud.firestore {
       // Helfer ändern (Karten auf dem Board verschieben).
       match /tasks/{tid} {
         allow read: if gekoppelt(hid);
-        allow create: if istPerson(hid) && gueltigeAufgabe() && neu().erstelltAm == request.time;
-        allow update: if gueltigeAufgabe() && neu().erstelltAm == resource.data.erstelltAm && (
-          istPerson(hid)
-          || (istAnzeige(hid) && geaendert().hasOnly(['status', 'uebernommenVon', 'helfer', 'statusWoche'])
-            && tabletEntsperrt(hid))
-        );
+        allow create: if istPerson(hid) && gueltigeAufgabe() && neu().erstelltAm == request.time
+          && !('zuletztAm' in neu());
+        allow update: if gueltigeAufgabe() && neu().erstelltAm == resource.data.erstelltAm
+          && (!geaendert().hasAny(['zuletztAm']) || neu().zuletztAm == request.time)
+          && (
+            istPerson(hid)
+            || (istAnzeige(hid)
+              && geaendert().hasOnly(['status', 'uebernommenVon', 'helfer', 'statusWoche', 'zuletztVon', 'zuletztAm'])
+              && tabletEntsperrt(hid))
+          );
         allow delete: if istPerson(hid);
       }
 

@@ -621,6 +621,157 @@ select {
   width: min(12rem, 70%);
 }
 
+/* Kurzer Erklärsatz unter einem Abschnittstitel (Einstellungen) */
+.abschnitt-hilfe {
+  margin: -0.2rem 0 0.5rem 0.25rem;
+  color: var(--text-2);
+  font-size: 0.85rem;
+}
+
+/* Stimmungsbarometer: Waschbär (eigenes Bild oder App-Icon mit Gesicht), Balken, Satz */
+.waschbaer {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 3.6rem;
+  height: 3.6rem;
+}
+
+.waschbaer > img,
+img.waschbaer {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: contain;
+}
+
+span.waschbaer > img {
+  box-shadow: 0 0 0 0.2rem var(--stufe-farbe);
+}
+
+.waschbaer-gesicht {
+  position: absolute;
+  right: -0.35rem;
+  bottom: -0.25rem;
+  font-size: 1.45rem;
+  line-height: 1;
+}
+
+.waschbaer.gross {
+  width: 7rem;
+  height: 7rem;
+}
+
+.waschbaer.gross .waschbaer-gesicht {
+  font-size: 2.6rem;
+}
+
+.waschbaer.klein {
+  width: 2.3rem;
+  height: 2.3rem;
+}
+
+.waschbaer.klein .waschbaer-gesicht {
+  font-size: 1rem;
+}
+
+.barometer {
+  display: block;
+  height: 0.6rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--flaeche-2);
+}
+
+.barometer-fuellung {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--stufe-farbe);
+  transition: width 0.4s ease;
+}
+
+.stimmung-karte {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 1.4rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--linie);
+  border-radius: var(--radius);
+  background: var(--flaeche);
+}
+
+.stimmung-text {
+  display: grid;
+  flex: 1;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.stimmung-text p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 0.88rem;
+}
+
+.stimmung-dialog form {
+  justify-items: center;
+  text-align: center;
+}
+
+.stimmung-dialog .barometer {
+  width: 100%;
+}
+
+.stimmung-dialog p {
+  margin: 0;
+}
+
+.stimmung-dialog .dialog-knoepfe {
+  justify-content: center;
+}
+
+/* Kurze Meldung unten (Lob nach dem Abhaken) */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--nav-hoehe) + 1rem + env(safe-area-inset-bottom));
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  width: max-content;
+  max-width: min(26rem, calc(100vw - 2rem));
+  padding: 0.55rem 1.1rem 0.55rem 0.6rem;
+  border-radius: 999px;
+  background: var(--text);
+  color: var(--bg);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+  font-weight: 600;
+  transform: translateX(-50%);
+  animation: toast-rein 0.25s ease;
+  transition: opacity 0.4s ease;
+}
+
+.toast.weg {
+  opacity: 0;
+}
+
+@keyframes toast-rein {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 0.6rem);
+  }
+}
+
+html[data-route='/board'] .toast {
+  bottom: 5rem; /* über der Legende */
+  background: #f6f3fb;
+  color: #16141f;
+  font-size: 1.2rem;
+}
+
 /* Statistik */
 
 .stat-zeile .zeile-titel {
@@ -1220,6 +1371,40 @@ html[data-route='/board'] body {
   color: inherit;
 }
 
+/* Feste Aufgaben: vierte Spalte, Karten zum Antippen; Stimmung in der Legende */
+.board-spalten.mit-fest {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.spalte-fest {
+  --spalten-farbe: #7aa2f7;
+}
+
+.board .karte-fest {
+  cursor: pointer;
+}
+
+.karte-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.karte-fest .karte-titel {
+  -webkit-line-clamp: 1;
+}
+
+.karte-zeit {
+  overflow: hidden;
+  color: var(--b-text-2);
+  font-size: 0.85rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.legende-stimmung {
+  font-size: 1.15rem;
+}
+
 /* Tablet-PIN: Schloss im Board-Kopf und Ziffernblock */
 
 .board-schloss.offen {
@@ -1463,7 +1648,8 @@ html[data-route='/board'] body {
     font-size: 1.3rem;
   }
 
-  .board-spalten {
+  .board-spalten,
+  .board-spalten.mit-fest {
     grid-template-columns: 1fr;
   }
 

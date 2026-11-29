@@ -4,15 +4,20 @@
 // „Wer macht mit?“. Die Ansicht aktualisiert sich selbst.
 // Ein Gerät ohne Person (Tablet, gemeinsamer Laptop) fragt vor jeder Änderung und vor dem
 // Join-QR-Code nach der Tablet-PIN (js/tablet-sperre.js).
+// Gibt es feste Aufgaben, stehen sie in einer vierten Spalte: antippen → „Wer hat … erledigt?“.
+// Nach jedem Erledigen lobt der Waschbär; die Legende zeigt die Stimmung jeder Person.
 
 import {
   holeZustand, abonniere, aktuelleWoche, mitglied, ichBin, personen, beteiligte, beteiligteSetzen,
-  statusSetzen, einladungsLink, einladungsLinkHolen, aufwandGewicht, brauchtPin,
+  statusSetzen, festErledigen, einladungsLink, einladungsLinkHolen, aufwandGewicht, brauchtPin, istRoboter,
 } from '../store.js';
-import { karten } from '../woche.js';
-import { el, fuelle, avatar, avatarGruppe, grossMarke, datumLang, wechselText, qrCode, STATUS_NAMEN } from '../ui.js';
+import { karten, festeAufgaben } from '../woche.js';
+import {
+  el, fuelle, avatar, avatarGruppe, grossMarke, datumLang, wechselText, zeitKurz, qrCode, toast, STATUS_NAMEN,
+} from '../ui.js';
 import { beteiligteDialog } from '../beteiligte.js';
 import { tabletSperre } from '../tablet-sperre.js';
+import { stimmungVon, mitAufgabe, lob, waschbaer, STUFEN } from '../stimmung.js';
 
 const SPALTEN = ['offen', 'uebernommen', 'erledigt'];
 const ZIEH_SCHWELLE = 6; // px, ab hier wird aus einem Klick ein Ziehen
@@ -39,14 +44,18 @@ export function board(ziel) {
     const jetzt = new Date();
     const woche = aktuelleWoche(jetzt);
     alle = karten(zustand.aufgaben, woche.schluessel);
+    feste = festeAufgaben(zustand.aufgaben);
     const erledigt = alle.filter((k) => k.status === 'erledigt').length;
 
     fuelle(wurzel,
       kopf(jetzt, woche, erledigt, alle, { joinZeigen: join.zeigen, sperre }),
-      el('div', { class: 'board-spalten' }, SPALTEN.map((status) => spalte(status, alle.filter((k) => k.status === status)))),
+      el('div', { class: feste.length ? 'board-spalten mit-fest' : 'board-spalten' },
+        SPALTEN.map((status) => spalte(status, alle.filter((k) => k.status === status))),
+        feste.length > 0 && festSpalte(feste)),
       fuss(zustand),
     );
   };
+  let feste = [];
 
   const fehlgeschlagen = (fehler) => {
     console.error(fehler);
@@ -61,6 +70,31 @@ export function board(ziel) {
   const join = joinDialog(sperre, fehlgeschlagen);
   wurzel.after(join.dialog);
 
+  // Erledigt mit Lob für die Hauptperson (Stimmung vorher merken, dann schreiben).
+  const mitLob = (k, ids, schreiben) => {
+    const m = mitglied(ids[0]);
+    const vorher = m && !istRoboter(m) && stimmungVon(holeZustand(), m.id);
+    schreiben().catch(fehlgeschlagen);
+    if (!vorher) {
+      toast('✓ Erledigt');
+      return;
+    }
+    const nachher = mitAufgabe(vorher, aufwandGewicht(k));
+    toast(waschbaer(nachher.stufe, 'klein'), el('span', {}, lob(m.name, vorher, nachher)));
+  };
+
+  // Feste Aufgabe antippen: Wer hat sie erledigt? (auch als Bestätigung gegen Versehen)
+  async function festAntippen(id) {
+    const k = feste.find((a) => a.id === id);
+    if (!k || !(await sperre.sicherstellen())) return;
+    const ids = await auswahl.frage(k, 'erledigt');
+    if (ids && ids.length) mitLob(k, ids, () => festErledigen(k, ids));
+  }
+  wurzel.addEventListener('click', (e) => {
+    const karte = e.target.closest('.karte-fest');
+    if (karte) festAntippen(karte.dataset.fest);
+  });
+
   // Wer bekommt die Karte? „Übernommen“ ↔ „Erledigt“ behält alle Beteiligten, sonst die Person
   // dieses Geräts; ein Gerät ohne Person (gemeinsamer Laptop) fragt nach.
   async function ablegen(k, zielStatus) {
@@ -72,7 +106,8 @@ export function board(ziel) {
       if (!ids.length) ids = ichBin() ? [ichBin().id] : await auswahl.frage(k, zielStatus);
       if (!ids || !ids.length) return;
     }
-    statusSetzen(k, zielStatus, ids).catch(fehlgeschlagen);
+    if (zielStatus === 'erledigt') mitLob(k, ids, () => statusSetzen(k, zielStatus, ids));
+    else statusSetzen(k, zielStatus, ids).catch(fehlgeschlagen);
   }
 
   // Klick (ohne Ziehen) auf eine übernommene Karte: Helfer hinzufügen oder entfernen.
@@ -87,7 +122,7 @@ export function board(ziel) {
 
   const spalteUnter = (x, y) => {
     const element = document.elementFromPoint(x, y);
-    return element && element.closest('.spalte');
+    return element && element.closest('.spalte[data-status]'); // nicht die Spalte der festen Aufgaben
   };
 
   const zugStarten = () => {
@@ -283,14 +318,41 @@ function karte(k) {
   );
 }
 
+// Feste Aufgaben: immer da, antippen zum Abhaken; die Karte zeigt, wer sie zuletzt gemacht hat.
+function festSpalte(liste) {
+  return el(
+    'section',
+    { class: 'spalte spalte-fest' },
+    el('h2', { class: 'spalte-kopf' }, el('span', {}, 'Feste Aufgaben'), el('span', { class: 'spalte-anzahl' }, String(liste.length))),
+    el('div', { class: 'spalte-liste' }, liste.map((k) => {
+      const wer = mitglied(k.zuletztVon);
+      const wann = k.zuletztAm && typeof k.zuletztAm.toDate === 'function' ? zeitKurz(k.zuletztAm.toDate()) : 'gerade eben';
+      return el(
+        'article',
+        { class: 'karte karte-fest', 'data-fest': k.id, title: 'Antippen, wenn erledigt' },
+        avatar(wer),
+        el('div', { class: 'karte-text' },
+          el('div', { class: 'karte-titel' }, k.titel),
+          wer && el('div', { class: 'karte-zeit' }, `${wer.name}, ${wann}`)),
+        k.aufwand === 'gross' && grossMarke(),
+      );
+    })),
+  );
+}
+
+// Legende: jede Person mit der Stimmung ihres Waschbären (Roboter ohne).
 function fuss(zustand) {
+  const marke = (m) => {
+    const { stufe } = stimmungVon(zustand, m.id);
+    return el('span', { class: 'legende-stimmung', title: `Waschbär: ${STUFEN[stufe].name}` }, STUFEN[stufe].emoji);
+  };
   return el(
     'footer',
     { class: 'board-fuss' },
     el(
       'ul',
       { class: 'legende' },
-      zustand.mitglieder.map((m) => el('li', {}, avatar(m), el('span', {}, m.name))),
+      zustand.mitglieder.map((m) => el('li', {}, avatar(m), el('span', {}, m.name), !istRoboter(m) && marke(m))),
       el('li', { class: 'legende-typ typ-woche' }, el('span', {}, 'Wochenaufgabe')),
       el('li', { class: 'legende-typ typ-einmalig' }, el('span', {}, 'Einmalig')),
     ),

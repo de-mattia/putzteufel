@@ -1,12 +1,16 @@
-// #/ – „Meine Aufgaben“ am Handy: „Bei mir“ (auch als Helfer), Aufgaben der Roboter und
-// „Offen“ als schlichte Listen, Plus-Knopf für eine einmalige Aufgabe.
+// #/ – „Meine Aufgaben“ am Handy: oben der eigene Waschbär (Stimmungsbarometer), dann „Bei mir“
+// (auch als Helfer), Aufgaben der Roboter, „Feste Aufgaben“ (immer da, nur abhaken) und „Offen“
+// als schlichte Listen, Plus-Knopf für eine einmalige Aufgabe. Nach dem Abhaken lobt der Waschbär.
 
 import {
   holeZustand, abonniere, aktuelleWoche, ichBin, mitglied, istRoboter, beteiligte, beteiligteSetzen,
-  uebernehmen, zurueckgeben, erledigen, aufgabeAnlegen, profilbildSetzen,
+  uebernehmen, zurueckgeben, erledigen, festErledigen, aufgabeAnlegen, profilbildSetzen, aufwandGewicht,
 } from '../store.js';
-import { karten } from '../woche.js';
-import { el, fuelle, avatar, wechselText, grossMarke, aufwandUmschalter } from '../ui.js';
+import { karten, festeAufgaben } from '../woche.js';
+import { el, fuelle, avatar, wechselText, grossMarke, aufwandUmschalter, zeitKurz, toast } from '../ui.js';
+import {
+  stimmungVon, mitAufgabe, satz, ueberschrift, lob, waschbaer, barometer, tagesFeedback,
+} from '../stimmung.js';
 import { bildAusschnitt } from '../bildausschnitt.js';
 import { beteiligteDialog } from '../beteiligte.js';
 
@@ -43,6 +47,20 @@ export function meineAufgaben(ziel) {
       }
     },
   });
+  // Abhaken mit Lob: Stimmung vorher merken, dann schreiben – der Waschbär meldet sich sofort.
+  const mitLob = (k, schreiben, fuerMich = true) => {
+    const ich = ichBin();
+    const vorher = ich && stimmungVon(holeZustand(), ich.id);
+    schreiben().catch(fehlgeschlagen);
+    if (!fuerMich || !ich) {
+      toast('✓ Erledigt');
+      return;
+    }
+    const nachher = mitAufgabe(vorher, aufwandGewicht(k));
+    toast(waschbaer(nachher.stufe, 'klein'), el('span', {}, lob(ich.name, vorher, nachher)));
+  };
+  let tagesFeedbackGeprueft = false;
+
   ziel.append(wurzel, dialog, mitmachen.dialog, bildWahl, el('button', {
     class: 'plus-knopf',
     type: 'button',
@@ -60,6 +78,8 @@ export function meineAufgaben(ziel) {
     // Roboter haben kein Handy – ihre Karten kann jede Person abhaken.
     const roboter = alle.filter((k) => k.status === 'uebernommen' && istRoboter(mitglied(k.uebernommenVon)));
     const offen = alle.filter((k) => k.status === 'offen');
+    const feste = festeAufgaben(zustand.aufgaben);
+    const meineStimmung = ich.id && stimmungVon(zustand, ich.id);
     // Neben dem Titel stehen die anderen Beteiligten (bei „Bei mir“ ohne mich selbst).
     const andere = (k) => beteiligte(k).filter((id) => id !== ich.id).map(mitglied);
 
@@ -78,19 +98,37 @@ export function meineAufgaben(ziel) {
           el('h1', {}, ich.id ? `Hallo ${ich.name}` : 'Meine Aufgaben'),
           el('p', {}, `KW ${woche.kw} · Wechsel ${wechselText(woche.ende)}`)),
       ),
+      meineStimmung && el(
+        'section',
+        { class: 'stimmung-karte' },
+        waschbaer(meineStimmung.stufe),
+        el('div', { class: 'stimmung-text' },
+          el('strong', {}, ueberschrift(meineStimmung)),
+          barometer(meineStimmung),
+          el('p', {}, satz(meineStimmung, ich.name))),
+      ),
       abschnitt('Bei mir', beiMir, (k) => zeile(k, andere(k),
-        el('button', { class: 'knopf knopf-gruen knopf-klein', type: 'button', onclick: () => erledigen(k, ich.id).catch(fehlgeschlagen) }, '✓ Erledigt'),
+        el('button', { class: 'knopf knopf-gruen knopf-klein', type: 'button', onclick: () => mitLob(k, () => erledigen(k, ich.id)) }, '✓ Erledigt'),
         el('button', { class: 'knopf knopf-leise knopf-klein', type: 'button', onclick: () => zurueckgeben(k, ich.id).catch(fehlgeschlagen) }, 'Zurück'),
         mitmachKnopf(k),
       ), 'Gerade nichts übernommen.'),
       roboter.length > 0 && abschnitt('Roboter', roboter, (k) => zeile(k, andere(k),
-        el('button', { class: 'knopf knopf-gruen knopf-klein', type: 'button', onclick: () => erledigen(k, null).catch(fehlgeschlagen) }, '✓ Erledigt'),
+        el('button', { class: 'knopf knopf-gruen knopf-klein', type: 'button', onclick: () => mitLob(k, () => erledigen(k, null), false) }, '✓ Erledigt'),
         mitmachKnopf(k),
+      )),
+      feste.length > 0 && abschnitt('Feste Aufgaben', feste, (k) => festZeile(k,
+        el('button', { class: 'knopf knopf-gruen knopf-klein', type: 'button', onclick: () => mitLob(k, () => festErledigen(k, [ich.id])) }, '✓ Erledigt'),
       )),
       abschnitt('Offen', offen, (k) => zeile(k, [],
         el('button', { class: 'knopf knopf-ton knopf-klein', type: 'button', onclick: () => uebernehmen(k, ich.id).catch(fehlgeschlagen) }, 'Übernehmen'),
       ), alle.length ? 'Alles verteilt!' : 'Noch keine Aufgaben – Wochenaufgaben legst du in den Einstellungen an.'),
     );
+
+    // Einmal am Tag meldet sich der Waschbär – erst, wenn der Verlauf vom Server da ist.
+    if (meineStimmung && zustand.verlaufGeladen && !tagesFeedbackGeprueft) {
+      tagesFeedbackGeprueft = true;
+      tagesFeedback(meineStimmung, ich);
+    }
   };
 
   zeichne();
@@ -114,6 +152,20 @@ function zeile(k, mitMir, ...knoepfe) {
       el('span', {}, k.titel, k.aufwand === 'gross' && grossMarke()),
       mitMir.length > 0 && el('span', { class: 'zeile-beteiligte' }, mitMir.map(avatar))),
     el('span', { class: 'zeile-knoepfe' }, knoepfe),
+  );
+}
+
+// Feste Aufgabe: bleibt immer stehen; darunter, wer sie zuletzt gemacht hat.
+function festZeile(k, knopf) {
+  const wer = mitglied(k.zuletztVon);
+  const wann = k.zuletztAm && typeof k.zuletztAm.toDate === 'function' ? zeitKurz(k.zuletztAm.toDate()) : 'gerade eben';
+  return el(
+    'li',
+    { class: 'zeile' },
+    el('span', { class: 'zeile-titel' },
+      el('span', {}, k.titel, k.aufwand === 'gross' && grossMarke()),
+      wer && el('small', {}, `Zuletzt: ${wer.name}, ${wann}`)),
+    el('span', { class: 'zeile-knoepfe' }, knopf),
   );
 }
 

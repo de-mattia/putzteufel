@@ -1,4 +1,5 @@
-// #/einstellungen – Wochenaufgaben, Handy einladen (QR-Code), Mitglieder, Tablet-PIN, Geräte.
+// #/einstellungen – Wochenaufgaben, feste Aufgaben, Handy einladen (QR-Code), Mitglieder,
+// Tablet-PIN, Geräte.
 // Alles live aus Firestore, als schlichte Listen. Der Admin (Christoph) legt hier Mitglieder
 // an (auch Roboter), ändert Name und Farbe und legt die Tablet-PIN fest.
 
@@ -21,35 +22,10 @@ export function einstellungen(ziel) {
   const mitgliedBearbeiten = mitgliedDialog(fehlgeschlagen);
   ziel.append(wurzel, mitgliedBearbeiten.dialog);
 
-  // Bleibt über das Neuzeichnen hinweg erhalten, damit Eingaben nicht verloren gehen.
-  const neuFeld = el('input', { maxlength: 80, autocomplete: 'off', placeholder: 'Neue Wochenaufgabe', 'aria-label': 'Neue Wochenaufgabe' });
-  let neuAufwand = 'klein';
-  const neuAufwandPlatz = el('span');
-  const zeigeNeuAufwand = () => fuelle(neuAufwandPlatz, aufwandUmschalter(neuAufwand, (wert) => {
-    neuAufwand = wert;
-    zeigeNeuAufwand();
-  }));
-  zeigeNeuAufwand();
-  const neuForm = el(
-    'form',
-    {
-      class: 'zeile zeile-neu',
-      onsubmit: (e) => {
-        e.preventDefault();
-        const titel = neuFeld.value.trim();
-        if (!titel) return;
-        aufgabeAnlegen(titel, 'woche', neuAufwand).catch(fehlgeschlagen);
-        neuFeld.value = '';
-        neuAufwand = 'klein';
-        zeigeNeuAufwand();
-      },
-    },
-    neuFeld,
-    neuAufwandPlatz,
-    el('button', { class: 'knopf knopf-primaer knopf-klein', type: 'submit', title: 'Hinzufügen', 'aria-label': 'Hinzufügen' }, '+'),
-  );
+  const wochen = aufgabenListe('woche', 'Neue Wochenaufgabe');
+  const feste = aufgabenListe('fest', 'Neue feste Aufgabe');
 
-  // Tablet-PIN (nur Admin): Formular bleibt wie neuFeld über das Neuzeichnen hinweg erhalten.
+  // Tablet-PIN (nur Admin): Formular bleibt über das Neuzeichnen hinweg erhalten.
   let pinGesetzt = null; // null = wird geladen
   let pinMeldung = '';
   const pinFeld = el('input', {
@@ -79,24 +55,19 @@ export function einstellungen(ziel) {
   const zeichne = () => {
     const z = holeZustand();
     const istPerson = z.geraet && z.geraet.rolle === 'person';
-    const neuFeldHatteFokus = document.activeElement === neuFeld;
-    const pinFeldHatteFokus = document.activeElement === pinFeld;
+    const fokus = document.activeElement;
 
     fuelle(wurzel,
       el('header', { class: 'kopfleiste' }, el('div', { class: 'kopfleiste-text' }, el('h1', {}, 'Einstellungen'))),
       z.offline && el('p', { class: 'meldung' }, 'Offline – angezeigt wird der zuletzt gespeicherte Stand.'),
 
-      istPerson && abschnitt('Wochenaufgaben', el('ul', { class: 'gruppe' },
-        wochenaufgaben(z).map((a) => el(
-          'li',
-          { class: 'zeile' },
-          el('span', { class: 'zeile-titel' }, a.titel),
-          el('span', { class: 'zeile-knoepfe' },
-            aufwandUmschalter(a.aufwand, (wert) => aufwandSetzen(a.id, wert).catch(fehlgeschlagen)),
-            el('button', { class: 'knopf-symbol', type: 'button', title: 'Umbenennen', 'aria-label': `${a.titel} umbenennen`, onclick: () => umbenennen(a) }, '✎'),
-            el('button', { class: 'knopf-symbol', type: 'button', title: 'Löschen', 'aria-label': `${a.titel} löschen`, onclick: () => loeschen(a) }, '✕')),
-        )),
-        el('li', {}, neuForm))),
+      istPerson && abschnitt('Wochenaufgaben',
+        el('p', { class: 'abschnitt-hilfe' }, 'Einmal pro Woche zu erledigen – danach sind sie wieder offen.'),
+        wochen.liste(z)),
+
+      istPerson && abschnitt('Feste Aufgaben',
+        el('p', { class: 'abschnitt-hilfe' }, 'Immer da – einfach abhaken, wann immer sie gemacht wurden.'),
+        feste.liste(z)),
 
       istPerson && abschnitt('Handy einladen', einladen()),
 
@@ -136,8 +107,7 @@ export function einstellungen(ziel) {
 
       el('p', { class: 'fusszeile' }, `Putzteufel ${APP_VERSION} · ${meinHaushalt().name}`),
     );
-    if (neuFeldHatteFokus) neuFeld.focus();
-    if (pinFeldHatteFokus) pinFeld.focus();
+    if ([wochen.feld, feste.feld, pinFeld].includes(fokus)) fokus.focus();
   };
 
   zeichne();
@@ -156,17 +126,64 @@ function abschnitt(titel, ...inhalt) {
   return el('section', { class: 'abschnitt' }, el('h2', { class: 'abschnitt-titel' }, titel), inhalt);
 }
 
-const wochenaufgaben = (z) => z.aufgaben
-  .filter((a) => a.typ === 'woche')
-  .sort((a, b) => a.titel.localeCompare(b.titel, 'de'));
+// Liste eines Aufgabentyps ('woche' oder 'fest'): anlegen, Aufwand, umbenennen, löschen. Das
+// Eingabefeld bleibt über das Neuzeichnen hinweg erhalten, damit Eingaben nicht verloren gehen.
+function aufgabenListe(typ, platzhalter) {
+  const feld = el('input', { maxlength: 80, autocomplete: 'off', placeholder: platzhalter, 'aria-label': platzhalter });
+  let aufwand = 'klein';
+  const aufwandPlatz = el('span');
+  const zeigeAufwand = () => fuelle(aufwandPlatz, aufwandUmschalter(aufwand, (wert) => {
+    aufwand = wert;
+    zeigeAufwand();
+  }));
+  zeigeAufwand();
+  const form = el(
+    'form',
+    {
+      class: 'zeile zeile-neu',
+      onsubmit: (e) => {
+        e.preventDefault();
+        const titel = feld.value.trim();
+        if (!titel) return;
+        aufgabeAnlegen(titel, typ, aufwand).catch(fehlgeschlagen);
+        feld.value = '';
+        aufwand = 'klein';
+        zeigeAufwand();
+      },
+    },
+    feld,
+    aufwandPlatz,
+    el('button', { class: 'knopf knopf-primaer knopf-klein', type: 'submit', title: 'Hinzufügen', 'aria-label': 'Hinzufügen' }, '+'),
+  );
+
+  const liste = (z) => el(
+    'ul',
+    { class: 'gruppe' },
+    z.aufgaben
+      .filter((a) => a.typ === typ)
+      .sort((a, b) => a.titel.localeCompare(b.titel, 'de'))
+      .map((a) => el(
+        'li',
+        { class: 'zeile' },
+        el('span', { class: 'zeile-titel' }, a.titel),
+        el('span', { class: 'zeile-knoepfe' },
+          aufwandUmschalter(a.aufwand, (wert) => aufwandSetzen(a.id, wert).catch(fehlgeschlagen)),
+          el('button', { class: 'knopf-symbol', type: 'button', title: 'Umbenennen', 'aria-label': `${a.titel} umbenennen`, onclick: () => umbenennen(a) }, '✎'),
+          el('button', { class: 'knopf-symbol', type: 'button', title: 'Löschen', 'aria-label': `${a.titel} löschen`, onclick: () => loeschen(a) }, '✕')),
+      )),
+    el('li', {}, form),
+  );
+
+  return { feld, liste };
+}
 
 function umbenennen(a) {
-  const titel = (prompt('Neuer Name der Wochenaufgabe:', a.titel) || '').trim().slice(0, 80);
+  const titel = (prompt('Neuer Name:', a.titel) || '').trim().slice(0, 80);
   if (titel && titel !== a.titel) aufgabeUmbenennen(a.id, titel).catch(fehlgeschlagen);
 }
 
 function loeschen(a) {
-  if (confirm(`Wochenaufgabe „${a.titel}“ löschen?`)) aufgabeLoeschen(a.id).catch(fehlgeschlagen);
+  if (confirm(`„${a.titel}“ löschen?`)) aufgabeLoeschen(a.id).catch(fehlgeschlagen);
 }
 
 function einladen() {
