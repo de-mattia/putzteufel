@@ -637,10 +637,14 @@ select {
   height: 3.6rem;
 }
 
-.waschbaer > img,
-img.waschbaer {
+.waschbaer > img {
   width: 100%;
   height: 100%;
+}
+
+/* Größe kommt immer von .waschbaer (.gross/.klein); img.waschbaer darf sie nicht überschreiben */
+.waschbaer > img,
+img.waschbaer {
   border-radius: 50%;
   object-fit: contain;
 }
@@ -693,8 +697,9 @@ span.waschbaer > img {
 
 .stimmung-karte {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 1rem;
+  gap: 0.6rem;
   margin-bottom: 1.4rem;
   padding: 0.85rem 1rem;
   border: 1px solid var(--linie);
@@ -702,11 +707,17 @@ span.waschbaer > img {
   background: var(--flaeche);
 }
 
+.stimmung-karte .waschbaer {
+  width: 5rem;
+  height: 5rem;
+}
+
 .stimmung-text {
   display: grid;
-  flex: 1;
   gap: 0.35rem;
+  width: 100%;
   min-width: 0;
+  text-align: center;
 }
 
 .stimmung-text p {
