@@ -1,7 +1,7 @@
 // Zentrale Einstellungen der App.
 
 // Bei jeder Veröffentlichung zusammen mit CACHE_VERSION in sw.js erhöhen.
-export const APP_VERSION = '0.12.0';
+export const APP_VERSION = '0.13.0';
 
 // Firebase-Konfiguration der Web-App „putzteufel-web“ im Projekt putzteufel-b6e23.
 //
@@ -57,8 +57,8 @@ export const HAUSHALTE = {
 };
 
 // Eigene Waschbär-Bilder fürs Stimmungsbarometer: icons/waschbaer-0.webp (sauer) … -4.webp
-// (begeistert). Erst einschalten, wenn alle fünf im Repo liegen (und in APP_SHELL in sw.js).
-export const WASCHBAER_BILDER = false;
+// (begeistert), geschnitten mit tools/waschbaer_schneiden.py; stehen auch in APP_SHELL in sw.js.
+export const WASCHBAER_BILDER = true;
 
 // Haushalt der Startseite ohne ?h=… (Einrichtung).
 export const STANDARD_HAUSHALT = 'zuhause';

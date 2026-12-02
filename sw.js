@@ -5,7 +5,7 @@
 // CACHE_VERSION bei jeder Veröffentlichung erhöhen (zusammen mit APP_VERSION in
 // js/config.js): Geöffnete Seiten – etwa der Fernseher – laden dann einmal neu.
 
-const CACHE_VERSION = 'v0.12.0';
+const CACHE_VERSION = 'v0.13.0';
 const CACHE_NAME = `putzteufel-${CACHE_VERSION}`;
 const NETZ_ZEITLIMIT_MS = 4000;
 // Das Firebase SDK liegt unter einer festen Versionsadresse und ändert sich dort nie.
@@ -43,6 +43,11 @@ const APP_SHELL = [
   'icons/icon-maskable-192.png',
   'icons/icon-maskable-512.png',
   'icons/apple-touch-icon.png',
+  'icons/waschbaer-0.webp',
+  'icons/waschbaer-1.webp',
+  'icons/waschbaer-2.webp',
+  'icons/waschbaer-3.webp',
+  'icons/waschbaer-4.webp',
 ];
 
 self.addEventListener('install', (event) => {

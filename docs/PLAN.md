@@ -173,7 +173,8 @@ households/{haushaltId}/entsperrt/{uid}             Freigabe eines Geräts ohne 
   „Feste Aufgaben“, am Board vierte Spalte (antippen → „Wer hat … erledigt?“).
 - Stimmungsbarometer (v0.12.0, `js/stimmung.js`): je Person aus dem Verlauf der letzten 14 Tage (eigener Listener mit
   `where('zeitpunkt', '>=', …)`), Halbwertszeit 2 Tage; Karte auf „Aufgaben“, Tagesfenster, Lob nach dem Erledigen,
-  Gesichter in der Board-Legende.
+  Gesichter in der Board-Legende. Eigene Waschbär-Bilder ab v0.13.0 (`icons/waschbaer-0.webp` … `-4.webp`, aus
+  Christophs Blatt `icons/waschbaer-quelle.png` geschnitten mit `tools/waschbaer_schneiden.py`).
 - Statistik (`#/statistik`): Wochenreport der letzten Putzwoche (wer nichts gemacht hat, wer wie viel, was liegen
   geblieben ist – v0.11.0), dazu „Diese Woche“ und „Insgesamt“; alles aus `log` und `tasks` berechnet.
 - Der `log` ist die Grundlage für die Statistik. Regeln: nur `create` (Person oder entsperrte Anzeige), kein
@@ -233,7 +234,7 @@ Board ausgeblendet (der Schriftzug „Putzteufel“ führt zurück).
 | 1 – Gerüst | Statische PWA, Router mit drei Ansichten, Manifest, Service Worker, Icons, Platzhalter-Daten, GitHub Pages | **erledigt** |
 | 2 – Daten & Kopplung | Firebase SDK einbinden, anonyme Anmeldung, Haushalt anlegen, Einladung per Link/QR/Code, „Ich bin …“, Fernseher als Anzeige, Geräteliste, Code erneuern, Firestore-Regeln, ein einziger Haushalt (seit v0.10.0 zwei getrennte: Zuhause, Jamborek) | **erledigt** |
 | 3 – Aufgabenlogik | Aufgaben in Firestore (nur Titel), Übernehmen/Zurückgeben/Erledigt in Echtzeit, Wochenreset per Transaktion, `log`-Einträge, einmalige Aufgaben, **interaktives Board mit Drag & Drop**, Wochenaufgaben in den Einstellungen verwalten, Demo- und Test-Code entfernt, Regeln im Emulator geprüft (49 Prüfungen) | **umgesetzt** (v0.3.0) |
-| 4 – Ansichten | Nur noch, was Christoph ausdrücklich verlangt (Grundsatz: minimal). Bisher: Aufwand, Bildausschnitt, Statistik (v0.6–0.7); Helfer, „Alle“, Putzroboter, Admin für Mitglieder (v0.8.0); Tablet-Modus mit PIN (v0.9.0); zweiter Haushalt Jamborek (v0.10.0, 151 Regelprüfungen); Wochenreport in der Statistik (v0.11.0); feste Aufgaben und Stimmungsbarometer (v0.12.0, 161 Regelprüfungen) | laufend |
+| 4 – Ansichten | Nur noch, was Christoph ausdrücklich verlangt (Grundsatz: minimal). Bisher: Aufwand, Bildausschnitt, Statistik (v0.6–0.7); Helfer, „Alle“, Putzroboter, Admin für Mitglieder (v0.8.0); Tablet-Modus mit PIN (v0.9.0); zweiter Haushalt Jamborek (v0.10.0, 151 Regelprüfungen); Wochenreport in der Statistik (v0.11.0); feste Aufgaben und Stimmungsbarometer (v0.12.0, 161 Regelprüfungen); eigene Waschbär-Bilder (v0.13.0) | laufend |
 | 5 – Inbetriebnahme | Echte Aufgaben und Mitglieder anlegen, alle Handys und den Fernseher koppeln, Alltagstest | geplant |
 
 ## Später (bewusst nicht jetzt)
