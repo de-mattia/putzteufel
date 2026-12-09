@@ -1,5 +1,5 @@
-// #/ – „Meine Aufgaben“ am Handy: oben der eigene Waschbär (Stimmungsbarometer), dann „Bei mir“
-// (auch als Helfer), Aufgaben der Roboter, „Feste Aufgaben“ (immer da, nur abhaken) und „Offen“
+// #/ – „Meine Aufgaben“ am Handy: im Dezember und Januar der Hinweis auf den Jahresrückblick, oben
+// der eigene Waschbär (Stimmungsbarometer), dann „Bei mir“ (auch als Helfer), Aufgaben der Roboter, „Feste Aufgaben“ (immer da, nur abhaken) und „Offen“
 // als schlichte Listen, Plus-Knopf für eine einmalige Aufgabe. Nach dem Abhaken lobt der Waschbär.
 
 import {
@@ -12,6 +12,7 @@ import {
   stimmungVon, mitAufgabe, satz, ueberschrift, lob, waschbaer, barometer, tagesFeedback,
 } from '../stimmung.js';
 import { bildAusschnitt } from '../bildausschnitt.js';
+import { rueckblickJahr } from '../rueckblick.js';
 import { beteiligteDialog } from '../beteiligte.js';
 
 const fehlgeschlagen = (fehler) => {
@@ -80,6 +81,7 @@ export function meineAufgaben(ziel) {
     const offen = alle.filter((k) => k.status === 'offen');
     const feste = festeAufgaben(zustand.aufgaben);
     const meineStimmung = ich.id && stimmungVon(zustand, ich.id);
+    const putzjahr = ich.id && rueckblickJahr(); // Dezember und Januar: Hinweis auf den Jahresrückblick
     // Neben dem Titel stehen die anderen Beteiligten (bei „Bei mir“ ohne mich selbst).
     const andere = (k) => beteiligte(k).filter((id) => id !== ich.id).map(mitglied);
 
@@ -97,6 +99,15 @@ export function meineAufgaben(ziel) {
         el('div', { class: 'kopfleiste-text' },
           el('h1', {}, ich.id ? `Hallo ${ich.name}` : 'Meine Aufgaben'),
           el('p', {}, `KW ${woche.kw} · Wechsel ${wechselText(woche.ende)}`)),
+      ),
+      putzjahr && el(
+        'a',
+        { class: 'rueckblick-hinweis', href: '#/rueckblick' },
+        waschbaer(4, 'klein'),
+        el('span', { class: 'rueckblick-hinweis-text' },
+          el('strong', {}, `Dein Putzjahr ${putzjahr}`),
+          el('small', {}, 'Dein Jahresrückblick ist da – jetzt ansehen')),
+        el('span', { class: 'rueckblick-pfeil', 'aria-hidden': 'true' }, '▶'),
       ),
       meineStimmung && el(
         'section',

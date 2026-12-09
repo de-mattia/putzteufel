@@ -743,6 +743,176 @@ span.waschbaer > img {
   justify-content: center;
 }
 
+/* Jahresrückblick: Hinweis auf „Aufgaben“ (Dezember und Januar) */
+.rueckblick-hinweis {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  margin-bottom: 1rem;
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius);
+  background: linear-gradient(120deg, #b3121b, #6d28d9);
+  color: #fff;
+  text-decoration: none;
+}
+
+.rueckblick-hinweis-text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.rueckblick-hinweis-text small {
+  opacity: 0.85;
+}
+
+.rueckblick-pfeil {
+  font-size: 1.1rem;
+}
+
+/* Jahresrückblick als Story: ganzer Bildschirm, ohne Navigation */
+html[data-route='/rueckblick'] .navigation {
+  display: none;
+}
+
+.seite.rueckblick {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  max-width: none;
+  padding: 0;
+  overflow-y: auto;
+  background: #16141f;
+  color: #fff;
+  user-select: none;
+  touch-action: pan-y;
+}
+
+.seite.rueckblick:focus {
+  outline: none;
+}
+
+.seite.rueckblick > .leer {
+  padding: 3rem 1rem;
+  text-align: center;
+}
+
+.story {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  padding: calc(0.75rem + env(safe-area-inset-top)) 1.25rem calc(1.5rem + env(safe-area-inset-bottom));
+  transition: background 0.4s ease;
+}
+
+.story-farbe-0 { background: linear-gradient(160deg, #b3121b, #3b0a12); }
+.story-farbe-1 { background: linear-gradient(160deg, #6d28d9, #1e1240); }
+.story-farbe-2 { background: linear-gradient(160deg, #0f766e, #0b2a2a); }
+.story-farbe-3 { background: linear-gradient(160deg, #c2410c, #3a1405); }
+.story-farbe-4 { background: linear-gradient(160deg, #1d4ed8, #0f1a3d); }
+
+.story-fortschritt {
+  display: flex;
+  gap: 0.3rem;
+  margin-right: 2.75rem;
+}
+
+.story-fortschritt span {
+  flex: 1;
+  height: 0.25rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.story-fortschritt .fertig,
+.story-fortschritt .aktiv {
+  background: #fff;
+}
+
+.story-schliessen {
+  position: absolute;
+  top: calc(0.25rem + env(safe-area-inset-top));
+  right: 0.75rem;
+  width: 2.5rem;
+  height: 2.5rem;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.25);
+  color: #fff;
+  font-size: 1.1rem;
+  cursor: pointer;
+}
+
+.story-inhalt {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  max-width: 30rem;
+  margin: 0 auto;
+  padding: 2rem 0 1rem;
+  text-align: center;
+}
+
+.story-inhalt .waschbaer.gross,
+.story-avatar .avatar {
+  width: 8.5rem;
+  height: 8.5rem;
+  margin-bottom: 0.75rem;
+  font-size: 3.5rem;
+}
+
+.story-avatar .avatar-bild {
+  box-shadow: 0 0 0 0.3rem var(--farbe);
+}
+
+.story-klein {
+  font-size: 0.95rem;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.8;
+}
+
+.story-gross {
+  font-size: 3.6rem;
+  font-weight: 800;
+  line-height: 1.05;
+  overflow-wrap: anywhere;
+}
+
+.story-gross.lang {
+  font-size: 2.2rem;
+}
+
+.story-text {
+  font-size: 1.15rem;
+  opacity: 0.92;
+}
+
+.story-liste {
+  margin: 0.5rem 0 0;
+  padding-left: 1.6rem;
+  font-size: 1rem;
+  text-align: left;
+  opacity: 0.85;
+}
+
+.story-tipp {
+  min-height: 1.2em;
+  font-size: 0.85rem;
+  text-align: center;
+  opacity: 0.7;
+}
+
+.story-knoepfe {
+  display: flex;
+  justify-content: center;
+  gap: 0.75rem;
+}
+
 /* Kurze Meldung unten (Lob nach dem Abhaken) */
 .toast {
   position: fixed;

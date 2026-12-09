@@ -4,6 +4,7 @@ import { meineAufgaben } from './ansichten/meine.js';
 import { board } from './ansichten/board.js';
 import { einstellungen } from './ansichten/einstellungen.js';
 import { statistik } from './ansichten/statistik.js';
+import { rueckblick } from './ansichten/rueckblick.js';
 import { start } from './ansichten/start.js';
 import { beitreten } from './ansichten/beitreten.js';
 import { status } from './ansichten/status.js';
@@ -13,6 +14,7 @@ const routen = {
   '/board': board,
   '/einstellungen': einstellungen,
   '/statistik': statistik,
+  '/rueckblick': rueckblick,
   '/start': start,
   '/beitreten': beitreten,
   '/status': status,
