@@ -325,10 +325,11 @@ export const istGross = (aufgabe) => aufgabe.aufwand === 'gross';
 // Gewicht für Fortschrittsbalken und Statistik: eine große Aufgabe zählt doppelt.
 export const aufwandGewicht = (aufgabe) => (istGross(aufgabe) ? 2 : 1);
 
-// Verlauf (alle Erledigt-Einträge) live beobachten – nur solange die Statistik offen ist.
+// Verlauf (alle Erledigt-Einträge) live beobachten – nur solange Statistik oder Rückblick offen sind.
+// Zweites Argument: Stand vom Server (nicht nur aus dem Cache des Geräts).
 export function beobachteVerlauf(beiDaten) {
-  return fb.fs.onSnapshot(fb.fs.collection(haushaltRef(), 'log'), (snap) => {
-    beiDaten(snap.docs.map((d) => d.data()));
+  return fb.fs.onSnapshot(fb.fs.collection(haushaltRef(), 'log'), { includeMetadataChanges: true }, (snap) => {
+    beiDaten(snap.docs.map((d) => d.data()), !snap.metadata.fromCache);
   }, (fehler) => console.error(fehler));
 }
 

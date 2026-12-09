@@ -65,8 +65,9 @@ js/ui.js                DOM-Helfer (el, fuelle), Avatar, Aufwand-Marke/-Umschalt
 js/bildausschnitt.js    Dialog zum Zuschneiden des Profilbilds (verschieben, zoomen)
 js/beteiligte.js        Dialog „Wer macht mit?“ (Helfer, „Alle“, Roboter)
 js/mitglied-dialog.js   Dialog für den Admin: Mitglied anlegen (Person/Roboter), Name und Farbe ändern
+js/rueckblick.js        Jahresrückblick: Auswertung des Verlaufs je Person und Jahr
 js/vendor/uqr.js        QR-Code-Erzeugung (uqr 0.1.3, MIT, unveränderte Kopie)
-js/ansichten/*.js       Ansichten: meine, board, einstellungen, start, beitreten, status
+js/ansichten/*.js       Ansichten: meine, board, einstellungen, statistik, rueckblick, start, beitreten, status
 icons/                  App-Icons, erzeugt aus putzteufel-icon-quelle.webp mit tools/make_icons.py
 tools/                  make_icons.py, regeln-pruefen.mjs
 docs/                   PLAN.md (diese Datei), ENTSCHEIDUNGEN.md
@@ -175,6 +176,9 @@ households/{haushaltId}/entsperrt/{uid}             Freigabe eines Geräts ohne 
   `where('zeitpunkt', '>=', …)`), Halbwertszeit 2 Tage; Karte auf „Aufgaben“, Tagesfenster, Lob nach dem Erledigen,
   Gesichter in der Board-Legende. Eigene Waschbär-Bilder ab v0.13.0 (`icons/waschbaer-0.webp` … `-4.webp`, aus
   Christophs Blatt `icons/waschbaer-quelle.png` geschnitten mit `tools/waschbaer_schneiden.py`).
+- Jahresrückblick (v0.14.0, `js/rueckblick.js` rechnet, `js/ansichten/rueckblick.js` zeigt die Story): Dezember und
+  Januar Hinweis auf „Aufgaben“, `#/rueckblick` liest wie die Statistik den ganzen `log` und wertet das Jahr für
+  die eigene Person aus (D20h).
 - Statistik (`#/statistik`): Wochenreport der letzten Putzwoche (wer nichts gemacht hat, wer wie viel, was liegen
   geblieben ist – v0.11.0), dazu „Diese Woche“ und „Insgesamt“; alles aus `log` und `tasks` berechnet.
 - Der `log` ist die Grundlage für die Statistik. Regeln: nur `create` (Person oder entsperrte Anzeige), kein
@@ -234,7 +238,7 @@ Board ausgeblendet (der Schriftzug „Putzteufel“ führt zurück).
 | 1 – Gerüst | Statische PWA, Router mit drei Ansichten, Manifest, Service Worker, Icons, Platzhalter-Daten, GitHub Pages | **erledigt** |
 | 2 – Daten & Kopplung | Firebase SDK einbinden, anonyme Anmeldung, Haushalt anlegen, Einladung per Link/QR/Code, „Ich bin …“, Fernseher als Anzeige, Geräteliste, Code erneuern, Firestore-Regeln, ein einziger Haushalt (seit v0.10.0 zwei getrennte: Zuhause, Jamborek) | **erledigt** |
 | 3 – Aufgabenlogik | Aufgaben in Firestore (nur Titel), Übernehmen/Zurückgeben/Erledigt in Echtzeit, Wochenreset per Transaktion, `log`-Einträge, einmalige Aufgaben, **interaktives Board mit Drag & Drop**, Wochenaufgaben in den Einstellungen verwalten, Demo- und Test-Code entfernt, Regeln im Emulator geprüft (49 Prüfungen) | **umgesetzt** (v0.3.0) |
-| 4 – Ansichten | Nur noch, was Christoph ausdrücklich verlangt (Grundsatz: minimal). Bisher: Aufwand, Bildausschnitt, Statistik (v0.6–0.7); Helfer, „Alle“, Putzroboter, Admin für Mitglieder (v0.8.0); Tablet-Modus mit PIN (v0.9.0); zweiter Haushalt Jamborek (v0.10.0, 151 Regelprüfungen); Wochenreport in der Statistik (v0.11.0); feste Aufgaben und Stimmungsbarometer (v0.12.0, 161 Regelprüfungen); eigene Waschbär-Bilder (v0.13.0) | laufend |
+| 4 – Ansichten | Nur noch, was Christoph ausdrücklich verlangt (Grundsatz: minimal). Bisher: Aufwand, Bildausschnitt, Statistik (v0.6–0.7); Helfer, „Alle“, Putzroboter, Admin für Mitglieder (v0.8.0); Tablet-Modus mit PIN (v0.9.0); zweiter Haushalt Jamborek (v0.10.0, 151 Regelprüfungen); Wochenreport in der Statistik (v0.11.0); feste Aufgaben und Stimmungsbarometer (v0.12.0, 161 Regelprüfungen); eigene Waschbär-Bilder (v0.13.0); Jahresrückblick als Story (v0.14.0) | laufend |
 | 5 – Inbetriebnahme | Echte Aufgaben und Mitglieder anlegen, alle Handys und den Fernseher koppeln, Alltagstest | geplant |
 
 ## Später (bewusst nicht jetzt)
